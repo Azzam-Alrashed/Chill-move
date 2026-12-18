@@ -122,10 +122,14 @@ export const answerApproval = (host: Host, id: string, reqId: string, approve: b
  */
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'closed';
 
-// Pings are invisible to JS, so the only sign of life is a message. The spec promises frames at 5 fps or more
-// while the session runs (and the Bridge keeps sending them during takeover), so that much silence means the
-// socket is dead even though it still looks open.
-const SILENCE_MS = 10000;
+// Protocol pings are invisible to JS, so the only sign of life is a message. Two clocks:
+// - The Bridge sends { type: 'ping' } every 20 s in every session state (spec, Heartbeat). 2.5 intervals
+//   without any message means the socket is dead even though it still looks open.
+// - While the session runs (and during takeover) the spec also promises frames at 5 fps or more, so there
+//   the same conclusion is reached much sooner.
+const HEARTBEAT_MS = 20000;
+const QUIET_SILENCE_MS = 2.5 * HEARTBEAT_MS;
+const STREAMING_SILENCE_MS = 10000;
 
 const backoffMs = (attempt: number) => Math.min(30000, 1000 * 2 ** attempt) * (0.75 + Math.random() * 0.5); // 1 s doubling to 30 s, ±25 %
 
@@ -142,22 +146,21 @@ export function subscribe(host: Host, id: string, onEvent: (e: BridgeEvent) => v
     onState?.('reconnecting');
     timer = setTimeout(connect, backoffMs(attempt++));
   };
-  // Restart the silence timer. `always` covers the moment after opening, when the Bridge owes us a snapshot.
-  const watch = (sock: WebSocket, always = false) => {
+  // Restart the silence timer; called on open and on every message, heartbeats included.
+  const watch = (sock: WebSocket) => {
     clearTimeout(watchdog);
-    if (!always && !running && !takeover) return; // paused, waiting or ended: the Bridge may rightly be quiet
     watchdog = setTimeout(() => {
       if (closed || ws !== sock) return;
       ws = null; // disown it, so its late close event is ignored
       sock.close();
       retry();
-    }, SILENCE_MS);
+    }, running || takeover ? STREAMING_SILENCE_MS : QUIET_SILENCE_MS);
   };
   const connect = async () => {
     const token = await getToken(host.id);
     if (closed) return; // closed while the token was being read: don't open a socket nobody will close
     const sock = (ws = new WebSocket(`${host.url.replace(/^http/, 'ws')}/sessions/${id}/events?token=${encodeURIComponent(token ?? '')}`));
-    sock.onopen = () => { if (closed || ws !== sock) return; onState?.('live'); watch(sock, true); };
+    sock.onopen = () => { if (closed || ws !== sock) return; onState?.('live'); watch(sock); };
     sock.onmessage = m => {
       if (closed || ws !== sock) return;
       attempt = 0; // the Bridge is really talking to us again
@@ -166,7 +169,7 @@ export function subscribe(host: Host, id: string, onEvent: (e: BridgeEvent) => v
       if (e?.type === 'status') running = e.status === 'running';
       else if (e?.type === 'takeover') takeover = e.enabled;
       watch(sock);
-      if (e) onEvent(e);
+      if (e && e.type !== 'ping') onEvent(e); // the heartbeat is for this watchdog only
     };
     sock.onclose = e => {
       if (closed || ws !== sock) return;
