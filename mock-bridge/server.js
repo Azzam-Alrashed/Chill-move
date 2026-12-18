@@ -78,6 +78,9 @@ const setStatus = (s, status) => {
 
 function tick(s) {
   if (s.status !== 'running') return;
+  // Mock-only: a prompt containing "fail" makes the fake agent fail after a few steps, to exercise
+  // the 'failed' status, its push and its UI.
+  if (/fail/i.test(s.prompt) && s.cursor === 3) { addStep(s, 'Mock failure: the prompt contains "fail"'); return setStatus(s, 'failed'); }
   const def = FAKE_STEPS[s.cursor];
   if (!def) return setStatus(s, 'done');
   const [summary, action, category] = def;

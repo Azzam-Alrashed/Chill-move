@@ -182,3 +182,9 @@ Before acting, the Bridge classifies each action into a category. If that catego
 - TLS is required outside development.
 - Tokens are compared in constant time, and failed attempts are rate-limited.
 - The Bridge never sends the token back in a response.
+
+## Mock Bridge only
+These behaviors belong to `mock-bridge/server.js` and are not part of the contract:
+- A task prompt containing `fail` (any case) makes the fake agent fail after 3 steps. It records a step and ends with status `failed`, which sends the `failed` push.
+- After a Deny, the mock always ends the session as `stopped`.
+- Timing comes from the environment: `TICK_MS`, `FRAME_MS` and `TAKEOVER_IDLE_MS`.
