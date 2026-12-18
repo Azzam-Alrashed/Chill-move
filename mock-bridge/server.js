@@ -182,7 +182,8 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && url.pathname === '/devices') {
     const b = await readBody(req);
-    if (!b?.pushToken) return err(res, 400, 'bad_request', 'pushToken required');
+    if (typeof b?.pushToken !== 'string' || !b.pushToken) return err(res, 400, 'bad_request', 'pushToken required');
+    if (typeof b.hostId !== 'string' || !b.hostId) return err(res, 400, 'bad_request', 'hostId required: a push without it opens nothing when tapped');
     devices.set(b.pushToken, { platform: b.platform, hostId: b.hostId });
     console.log('device registered', b.platform);
     return send(res, 204);

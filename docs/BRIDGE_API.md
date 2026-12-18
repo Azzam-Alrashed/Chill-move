@@ -93,6 +93,7 @@ Registers a phone for push notifications (FR-12). Re-sent on every app launch, s
 ```json
 { "pushToken": "ExponentPushToken[...]", "platform": "ios" | "android", "hostId": "<app-side host id>" }
 ```
+`pushToken` and `hostId` are required (`400 bad_request` without them). The Bridge echoes `hostId` back in every push's data so that tapping the push can open the right session.
 → `204`
 
 ### `DELETE /devices/:pushToken`
