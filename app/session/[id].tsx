@@ -220,7 +220,7 @@ export default function Session() {
       />
       <StepScreenshot host={host} step={viewing} onClose={() => setViewing(null)} />
       <ApprovalSheet
-        request={approval}
+        request={ended ? null : approval} // never offer an approval on an ended session
         frame={frame}
         onStop={() => control(host, id, 'stop').then(() => setApproval(null))}
         onAnswer={async approve => {

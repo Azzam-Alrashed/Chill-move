@@ -70,7 +70,7 @@ const readBody = req => new Promise(r => { let d = ''; req.on('data', c => (d +=
 const broadcast = (s, ev) => s.clients.forEach(ws => ws.readyState === 1 && ws.send(JSON.stringify(ev)));
 const setStatus = (s, status) => {
   s.status = status;
-  if (['done', 'failed', 'stopped'].includes(status)) { clearTimeout(s.idleTimer); s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
+  if (['done', 'failed', 'stopped'].includes(status)) { s.pending = null; /* an ended session can't be approved back to life */ clearTimeout(s.idleTimer); s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
   broadcast(s, { type: 'status', status });
   if (status === 'done') push(s, 'done', 'Task finished', null);
   if (status === 'failed') push(s, 'failed', 'Task failed', null);
@@ -258,6 +258,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { status: s.status });
     }
     if (req.method === 'POST' && p[2] === 'approvals' && p[3]) {
+      if (ended) return err(res, 409, 'invalid_state', 'Session ended');
       if (!s.pending || s.pending.id !== p[3]) return err(res, s.pending ? 404 : 409, s.pending ? 'not_found' : 'invalid_state', 'No such pending approval');
       const b = await readBody(req);
       const { cursor } = s.pending; s.pending = null;
@@ -286,7 +287,7 @@ server.on('upgrade', (req, socket, head) => {
     s.steps.forEach(step => ws.send(JSON.stringify({ type: 'step', step })));
     ws.send(JSON.stringify({ type: 'frame', data: FRAME }));
     ws.send(JSON.stringify({ type: 'takeover', enabled: s.takeover })); // always, so a reconnecting phone can't keep a stale state
-    if (s.pending) ws.send(JSON.stringify({ type: 'approval', request: { id: s.pending.id, description: s.pending.description } }));
+    if (s.pending && !['done', 'failed', 'stopped'].includes(s.status)) ws.send(JSON.stringify({ type: 'approval', request: { id: s.pending.id, description: s.pending.description } }));
     const ping = setInterval(() => ws.ping(), 20000);
     ws.on('close', () => clearInterval(ping));
   });

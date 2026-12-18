@@ -65,6 +65,7 @@ Body: `{ "approve": true }`. Response: `204`. If the request was already answere
 - **Approve:** the agent performs the action and the status returns to `running`.
 - **Deny:** the agent does not perform that action. The Bridge records a step `Action denied by user` and tells the agent, which then chooses whether to continue another way (status `running`) or give up (status `stopped`). Clients must handle either outcome.
 - **Mock:** the mock bridge always ends the session as `stopped` after a Deny.
+- **Ended sessions:** when a session ends (stop, done or failed), its pending approval is cancelled. Answering it afterwards returns `409 invalid_state`, and no approval is replayed on connect to an ended session.
 
 ### `POST /sessions/:id/takeover`
 Turns manual takeover on or off (FR-13). Body: `{ "enabled": boolean }`. Header: `X-Client-Id: <stable per-install id>`, required. Response: `200 { "status": SessionStatus, "takeover": boolean }`.
