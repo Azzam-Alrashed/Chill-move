@@ -27,6 +27,8 @@ const prefsFor = token => ({ ...NOTIFY_DEFAULTS, ...notifyPrefs.get(token) });
 
 // FR-13: a takeover with no input for this long hands control back automatically.
 const TAKEOVER_IDLE_MS = Number(process.env.TAKEOVER_IDLE_MS) || 3 * 60 * 1000;
+// Application-level heartbeat on session sockets: RN can't see protocol pings, so the client watches these.
+const PING_MS = Number(process.env.PING_MS) || 20000;
 const isPlainObject = b => !!b && typeof b === 'object' && !Array.isArray(b);
 
 // FR-12: push via Expo push service. Skipped when no devices are registered or the event is muted (FR-16).
@@ -297,7 +299,8 @@ server.on('upgrade', (req, socket, head) => {
     ws.send(JSON.stringify({ type: 'frame', data: FRAME }));
     ws.send(JSON.stringify({ type: 'takeover', enabled: s.takeover })); // always, so a reconnecting phone can't keep a stale state
     if (s.pending && !['done', 'failed', 'stopped'].includes(s.status)) ws.send(JSON.stringify({ type: 'approval', request: { id: s.pending.id, description: s.pending.description } }));
-    const ping = setInterval(() => ws.ping(), 20000);
+    // Sent in every state (paused, awaiting approval, ended) for as long as the socket is open.
+    const ping = setInterval(() => { if (ws.readyState === 1) { ws.send(JSON.stringify({ type: 'ping' })); ws.ping(); } }, PING_MS);
     ws.on('close', () => clearInterval(ping));
   });
 });

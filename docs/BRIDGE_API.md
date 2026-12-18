@@ -156,14 +156,15 @@ type BridgeEvent =
   | { type: 'step'; step: AgentStep }
   | { type: 'status'; status: SessionStatus }
   | { type: 'approval'; request: { id: string; description: string } }
-  | { type: 'frame'; data: string }; // base64 JPEG (PNG also accepted; the client sniffs the bytes)
+  | { type: 'frame'; data: string } // base64 JPEG (PNG also accepted; the client sniffs the bytes)
+  | { type: 'ping' };                // heartbeat every 20 s in every state (see Behavior)
 ```
 
 ### Behavior
 - **On connect**, the Bridge sends the current `status`, the latest `frame`, and any pending `approval`. It is not required to replay earlier steps. Clients fetch `GET /sessions/:id` on open and after every reconnect, then merge the steps by `id`. This lets the app resume after a reconnect (NFR-3).
 - **Frames**: at least 5 fps while running (NFR-1). The JPEG should be at most 1280px wide at about 60% quality.
 - **Close codes**: `4001` means unauthorized and `4004` means the session wasn't found. On those two codes the client does not reconnect; it does on any other close.
-- **Keepalive**: the Bridge sends a ping every 20 s.
+- **Heartbeat**: the Bridge sends `{ type: 'ping' }` every 20 s on every open session socket, in every state, including `paused`, `awaiting_approval` and ended sessions that are still connected. React Native can't see WebSocket protocol pings, so this application-level message is how a client detects a dead socket: if no message of any kind arrives for about 2 intervals, it treats the socket as dead and reconnects. The Bridge may also send protocol pings. The ping event carries no data and needs no reply.
 
 ### Takeover event (FR-13)
 ```ts
@@ -199,4 +200,4 @@ These behaviors belong to `mock-bridge/server.js` and are not part of the contra
 - It is for local development only. It skips the Security section: no TLS, no constant-time token comparison, and no rate limiting.
 - A task prompt containing `fail` (any case) makes the fake agent fail after 3 steps. It records a step and ends with status `failed`, which sends the `failed` push.
 - After a Deny, the mock always ends the session as `stopped`.
-- Timing comes from the environment: `TICK_MS`, `FRAME_MS` and `TAKEOVER_IDLE_MS`.
+- Timing comes from the environment: `TICK_MS`, `FRAME_MS`, `TAKEOVER_IDLE_MS` and `PING_MS` (default 20000).

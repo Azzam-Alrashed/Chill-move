@@ -26,7 +26,8 @@ export type BridgeEvent =
   | { type: 'status'; status: SessionStatus }
   | { type: 'approval'; request: ApprovalRequest }
   | { type: 'frame'; data: string } // base64 image: JPEG per spec, PNG accepted (see src/frame.ts)
-  | { type: 'takeover'; enabled: boolean }; // FR-13
+  | { type: 'takeover'; enabled: boolean } // FR-13
+  | { type: 'ping' }; // heartbeat every 20 s in every state; lets the client detect a dead socket
 
 /** Which actions the agent must ask before doing (FR-15). */
 export interface ApprovalRules {
