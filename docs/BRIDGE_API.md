@@ -105,7 +105,7 @@ type BridgeEvent =
   | { type: 'step'; step: AgentStep }
   | { type: 'status'; status: SessionStatus }
   | { type: 'approval'; request: { id: string; description: string } }
-  | { type: 'frame'; data: string }; // base64 JPEG
+  | { type: 'frame'; data: string }; // base64 JPEG (PNG also accepted; the client sniffs the bytes)
 ```
 
 ### Behavior

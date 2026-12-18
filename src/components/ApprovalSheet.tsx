@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ApprovalRequest } from '../types';
 import { colors } from '../theme';
+import { frameUri } from '../frame';
 
 interface Props {
   request: ApprovalRequest | null;
@@ -44,7 +45,7 @@ export function ApprovalSheet({ request, frame, onAnswer, onStop }: Props) {
             </Pressable>
           </View>
           <Text style={st.desc}>{request?.description}</Text>
-          {frame && <Image source={{ uri: `data:image/jpeg;base64,${frame}` }} style={st.frame} resizeMode="contain" />}
+          {frame && <Image source={{ uri: frameUri(frame) }} style={st.frame} resizeMode="contain" />}
           <Text style={st.hint}>The agent is paused until you decide.</Text>
           {error && <Text style={st.error}>{error}</Text>}
           <View style={st.row}>

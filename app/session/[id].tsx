@@ -7,6 +7,7 @@ import { AgentStep, ApprovalRequest, Host, SessionStatus } from '../../src/types
 import { s, colors } from '../../src/theme';
 import { ApprovalSheet } from '../../src/components/ApprovalSheet';
 import { StepScreenshot } from '../../src/components/StepScreenshot';
+import { frameUri } from '../../src/frame';
 import { setOnScreenSession } from '../../src/notifications';
 
 // Which session screen currently owns notification silencing. Guarded so a stacked
@@ -61,7 +62,7 @@ export default function Session() {
   return (
     <View style={s.screen}>
       <View style={s.frame}>
-        {frame ? <Image source={{ uri: `data:image/jpeg;base64,${frame}` }} style={{ flex: 1 }} resizeMode="contain" />
+        {frame ? <Image source={{ uri: frameUri(frame) }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
                : <Text style={s.muted}>Waiting for screen…</Text>}
       </View>
       <View style={s.row}>
