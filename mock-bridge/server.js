@@ -194,8 +194,11 @@ const server = http.createServer(async (req, res) => {
 
   if (p[0] === 'sessions' && p.length === 1) {
     if (req.method === 'GET') {
-      const before = Number(url.searchParams.get('before') || Infinity);
-      const limit = Number(url.searchParams.get('limit') || 20);
+      const rawLimit = url.searchParams.get('limit'), rawBefore = url.searchParams.get('before');
+      const limit = rawLimit === null ? 20 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return err(res, 400, 'bad_request', 'limit must be an integer from 1 to 100');
+      const before = rawBefore === null ? Infinity : Number(rawBefore);
+      if (Number.isNaN(before)) return err(res, 400, 'bad_request', 'before must be a createdAt timestamp');
       return send(res, 200, { sessions: [...sessions.values()].filter(x => x.createdAt < before).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit).map(pub) });
     }
     if (req.method === 'POST') {

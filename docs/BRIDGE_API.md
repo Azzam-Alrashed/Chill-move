@@ -43,7 +43,12 @@ Starts a session.
 Errors: `busy`, `bad_request` (empty prompt).
 
 ### `GET /sessions?limit=20&before=<ts>`
-Session history.
+Session history, ordered newest first by `createdAt`.
+
+- **`limit`**: an integer from 1 to 100, default 20.
+- **`before`**: an exclusive `createdAt` in epoch milliseconds. Only sessions created strictly earlier are returned.
+- **Paging:** pass the last item's `createdAt` as `before` to get the next page. A page shorter than `limit` is the last one.
+- **Errors:** `400 bad_request` for a `limit` outside 1–100, a non-integer `limit`, or a non-numeric `before`.
 ```json
 { "sessions": [ { "id": "s_123", "prompt": "...", "status": "done", "createdAt": 0, "endedAt": 0 } ] }
 ```
