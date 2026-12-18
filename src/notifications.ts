@@ -39,6 +39,13 @@ export async function getPushToken(prompt = true): Promise<string | null> {
   catch (e) { console.warn('Push token failed', e); return null; }
 }
 
+/** Why this phone can or cannot receive pushes right now. Never prompts. */
+export async function pushAvailability(): Promise<'ok' | 'simulator' | 'denied' | 'unavailable'> {
+  if (!Device.isDevice) return 'simulator';
+  if (!(await Notifications.getPermissionsAsync()).granted) return 'denied';
+  return (lastToken ?? (await getPushToken(false))) ? 'ok' : 'unavailable'; // no EAS projectId, or the token request failed
+}
+
 /** The push token if one can be had without prompting; used when removing a host. */
 export const currentPushToken = async () => lastToken ?? getPushToken(false);
 
