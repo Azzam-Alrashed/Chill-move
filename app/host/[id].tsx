@@ -26,6 +26,9 @@ export default function NewTask() {
       <Text style={s.title}>{host?.name}</Text>
       <TextInput style={[s.input, { minHeight: 120 }]} multiline placeholder="What should the agent do?" placeholderTextColor={colors.muted} value={prompt} onChangeText={setPrompt} />
       <Pressable style={s.button} onPress={start}><Text style={s.buttonText}>Start</Text></Pressable>
+      <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/rules/${id}`)}>
+        <Text style={s.buttonText}>Approval Rules</Text>
+      </Pressable>
     </View>
   );
 }

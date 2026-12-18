@@ -26,6 +26,11 @@ async function push(s, title, body) {
   } catch (e) { console.log('push failed', e.message); }
 }
 
+// FR-15: per-host approval rules. Step tuples: [summary, action, category?]
+const RULE_KEYS = ['purchases', 'messages', 'deletions', 'credentials', 'everyAction'];
+let rules = { purchases: true, messages: true, deletions: true, credentials: true, everyAction: false };
+const needsApproval = (action, category) => (category && rules[category]) || (rules.everyAction && !!action);
+
 const FAKE_STEPS = [
   ['Taking a screenshot to see the desktop', 'screenshot()'],
   ['Opening the browser', 'click(40, 880)'],
@@ -33,8 +38,8 @@ const FAKE_STEPS = [
   ['Typing the search', 'type("restaurants near me")'],
   ['Submitting', 'key("Enter")'],
   ['Reading results', 'scroll(0, 400)'],
-  ['About to submit a booking form', null, 'approval'],
-  ['Clicking "Confirm"', 'click(612, 540)'],
+  ['Submitting a booking form', 'click(612, 540)', 'purchases'],
+  ['Sending confirmation email', 'key("cmd+enter")', 'messages'],
   ['Task complete', null],
 ];
 
@@ -58,8 +63,8 @@ function tick(s) {
   if (s.status !== 'running') return;
   const def = FAKE_STEPS[s.cursor];
   if (!def) return setStatus(s, 'done');
-  const [summary, action, kind] = def;
-  if (kind === 'approval' && !s.approvedAt?.[s.cursor]) {
+  const [summary, action, category] = def;
+  if (needsApproval(action, category) && !s.approvedAt?.[s.cursor]) {
     s.pending = { id: `a_${s.cursor}`, description: summary, cursor: s.cursor };
     setStatus(s, 'awaiting_approval');
     push(s, 'Approval needed ⚠️', summary);
@@ -95,6 +100,17 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { status: activeId ? 'busy' : 'online', version: '0.1.0-mock', activeSessionId: activeId });
 
   if (req.method === 'DELETE' && p[0] === 'devices' && p.length === 2) { devices.delete(decodeURIComponent(p[1])); return send(res, 204); }
+  if (url.pathname === '/rules') {
+    if (req.method === 'GET') return send(res, 200, rules);
+    if (req.method === 'PUT') {
+      const b = await readBody(req);
+      if (!b || Object.entries(b).some(([k, v]) => !RULE_KEYS.includes(k) || typeof v !== 'boolean'))
+        return err(res, 400, 'bad_request', `rules must be booleans for: ${RULE_KEYS.join(', ')}`);
+      rules = { ...rules, ...b };
+      return send(res, 200, rules);
+    }
+  }
+
   if (req.method === 'POST' && url.pathname === '/devices') {
     const b = await readBody(req);
     if (!b?.pushToken) return err(res, 400, 'bad_request', 'pushToken required');

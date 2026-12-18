@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { BridgeEvent, Host, HostStatus } from '../types';
+import { ApprovalRules, BridgeEvent, Host, HostStatus } from '../types';
 import { getToken } from '../store/hosts';
 
 async function headers(host: Host) {
@@ -27,6 +27,18 @@ export const registerDevice = (host: Host, pushToken: string) =>
 
 export async function unregisterDevice(host: Host, pushToken: string) {
   await fetch(`${host.url}/devices/${encodeURIComponent(pushToken)}`, { method: 'DELETE', headers: await headers(host) });
+}
+
+export async function getRules(host: Host): Promise<ApprovalRules> {
+  const res = await fetch(`${host.url}/rules`, { headers: await headers(host) });
+  if (!res.ok) throw new Error(`/rules failed: ${res.status}`);
+  return res.json();
+}
+
+export async function setRules(host: Host, rules: Partial<ApprovalRules>): Promise<ApprovalRules> {
+  const res = await fetch(`${host.url}/rules`, { method: 'PUT', headers: await headers(host), body: JSON.stringify(rules) });
+  if (!res.ok) throw new Error(`/rules failed: ${res.status}`);
+  return res.json();
 }
 
 export const startSession = (host: Host, prompt: string): Promise<{ id: string }> => post(host, '/sessions', { prompt });

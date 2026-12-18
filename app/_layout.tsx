@@ -22,6 +22,7 @@ export default function RootLayout() {
         <Stack.Screen name="index" options={{ title: 'Chill Move' }} />
         <Stack.Screen name="pair" options={{ title: 'Pair Host', presentation: 'modal' }} />
         <Stack.Screen name="host/[id]" options={{ title: 'New Task' }} />
+        <Stack.Screen name="rules/[id]" options={{ title: 'Approval Rules' }} />
         <Stack.Screen name="session/[id]" options={{ title: 'Session' }} />
       </Stack>
     </>

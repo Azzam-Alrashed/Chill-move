@@ -124,7 +124,22 @@ The app will be able to send these client-to-server messages for takeover (FR-13
 ```
 
 ## Approval Rules (FR-15)
-These are configured in the host's Bridge config and are not part of the app API in v0.1. The Bridge sends an `approval` event before any action that matches a rule, for example purchases, sending messages, deleting files, or entering credentials.
+The rules are stored per host on the Bridge, and the app edits them from that host's Approval Rules screen.
+
+### `GET /rules` → `200 ApprovalRules`
+### `PUT /rules`
+A partial update. The body may contain any subset of the keys, and every value must be a boolean. Returns the full rules. Any unknown key or non-boolean value is rejected with `bad_request`.
+
+```ts
+interface ApprovalRules {
+  purchases: boolean;    // default true
+  messages: boolean;     // default true
+  deletions: boolean;    // default true
+  credentials: boolean;  // default true
+  everyAction: boolean;  // default false; ask before every input action
+}
+```
+Before acting, the Bridge classifies each action into a category. If that category's rule is on, or `everyAction` is on, it sends an `approval` event and waits. Rule changes take effect from the next action, including in a session that is already running.
 
 ## Security
 - TLS is required outside development.

@@ -14,7 +14,7 @@
 ## Phase 2: Control & Safety
 - [x] Approval requests UI (FR-11)
 - [x] Push notifications (FR-12, NFR-5)
-- [ ] Per-host approval rules (FR-15)
+- [x] Per-host approval rules (FR-15)
 - [ ] Reconnect and session resume hardening (NFR-3)
 
 ## Phase 3: Takeover & History

@@ -26,3 +26,12 @@ export type BridgeEvent =
   | { type: 'status'; status: SessionStatus }
   | { type: 'approval'; request: ApprovalRequest }
   | { type: 'frame'; data: string }; // base64 jpeg
+
+/** Which actions the agent must ask before doing (FR-15). */
+export interface ApprovalRules {
+  purchases: boolean;
+  messages: boolean;
+  deletions: boolean;
+  credentials: boolean;
+  everyAction: boolean;
+}
