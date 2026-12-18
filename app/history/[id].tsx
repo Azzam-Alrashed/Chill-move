@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { listHosts } from '../../src/store/hosts';
@@ -25,41 +25,55 @@ export default function History() {
   const [host, setHost] = useState<Host>();
   const [items, setItems] = useState<SessionSummary[]>();
   const [more, setMore] = useState(true);
-  const [loading, setLoading] = useState(false);
+  // 'first' = nothing shown yet, 'pull' = pull-to-refresh, 'more' = next page, 'quiet' = refresh on focus.
+  const [busy, setBusy] = useState<'first' | 'pull' | 'more' | 'quiet' | null>(null);
   const [error, setError] = useState<string>();
+  const itemsRef = useRef<SessionSummary[]>(undefined);
+  const busyRef = useRef(false);
+  const show = (next: SessionSummary[]) => { itemsRef.current = next; setItems(next); };
 
-  const load = useCallback(async (reset: boolean, h = host) => {
-    if (!h) return;
-    setLoading(true); setError(undefined);
+  const load = useCallback(async (kind: 'first' | 'pull' | 'more' | 'quiet', h: Host | undefined) => {
+    if (!h || busyRef.current) return;
+    busyRef.current = true; setBusy(kind); setError(undefined);
     try {
-      const before = reset ? undefined : items?.[items.length - 1]?.createdAt;
-      const page = await listSessions(h, { limit: PAGE, before });
-      setItems(prev => (reset ? page : [...(prev ?? []), ...page.filter(p => !prev?.some(x => x.id === p.id))]));
-      setMore(page.length === PAGE);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
-  }, [host, items]);
+      const prev = itemsRef.current ?? [];
+      const page = await listSessions(h, { limit: PAGE, before: kind === 'more' ? prev[prev.length - 1]?.createdAt : undefined });
+      if (kind === 'more') {
+        show([...prev, ...page.filter(p => !prev.some(x => x.id === p.id))]);
+        setMore(page.length === PAGE);
+      } else if (kind === 'quiet') {
+        // Keep the loaded pages and the scroll position: add new sessions on top, update the ones already listed.
+        const fresh = new Map(page.map(p => [p.id, p]));
+        show([...page.filter(p => !prev.some(x => x.id === p.id)), ...prev.map(x => fresh.get(x.id) ?? x)]);
+      } else {
+        show(page);
+        setMore(page.length === PAGE);
+      }
+    } catch (e) {
+      if (kind !== 'quiet') setError(e instanceof Error ? e.message : String(e)); // a failed background refresh keeps the list as it is
+    } finally { busyRef.current = false; setBusy(null); }
+  }, []);
 
   // Refresh on focus so a just-finished session shows up.
   useFocusEffect(useCallback(() => {
-    listHosts().then(hs => { const h = hs.find(x => x.id === id); setHost(h); load(true, h); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]));
+    listHosts().then(hs => { const h = hs.find(x => x.id === id); setHost(h); load(itemsRef.current ? 'quiet' : 'first', h); });
+  }, [id, load]));
 
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ title: host ? `${host.name} · History` : 'History' }} />
       {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>Couldn't load history: {error}</Text>}
+      {error && !items && <Pressable style={s.button} onPress={() => load('first', host)}><Text style={s.buttonText}>Try again</Text></Pressable>}
       {!items && !error && <ActivityIndicator color={colors.muted} />}
       {items && (
         <FlatList
           data={items}
           keyExtractor={x => x.id}
-          refreshControl={<RefreshControl refreshing={loading && !!items.length} onRefresh={() => load(true)} tintColor={colors.muted} />}
-          onEndReached={() => { if (more && !loading) load(false); }}
+          refreshControl={<RefreshControl refreshing={busy === 'pull'} onRefresh={() => load('pull', host)} tintColor={colors.muted} />}
+          onEndReached={() => { if (more && items.length) load('more', host); }}
           onEndReachedThreshold={0.5}
           ListEmptyComponent={<Text style={s.muted}>No sessions yet.</Text>}
-          ListFooterComponent={loading && items.length ? <ActivityIndicator color={colors.muted} /> : undefined}
+          ListFooterComponent={busy === 'more' ? <ActivityIndicator color={colors.muted} /> : undefined}
           renderItem={({ item }) => (
             <Pressable style={s.card} onPress={() => router.push(`/session/${item.id}?host=${id}`)}>
               <Text style={s.text} numberOfLines={2}>{item.prompt}</Text>

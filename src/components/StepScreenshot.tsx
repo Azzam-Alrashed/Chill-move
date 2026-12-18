@@ -11,7 +11,10 @@ export function StepScreenshot({ host, step, onClose }: { host: Host; step: Agen
 
   useEffect(() => {
     setSrc(undefined); setState('loading');
-    if (step?.screenshotUrl) screenshotSource(host, step.screenshotUrl).then(setSrc).catch(() => setState('error'));
+    if (!step?.screenshotUrl) return;
+    let cancelled = false; // a lookup for a step that is no longer shown must not win
+    screenshotSource(host, step.screenshotUrl).then(src => { if (!cancelled) setSrc(src); }, () => { if (!cancelled) setState('error'); });
+    return () => { cancelled = true; };
   }, [host, step]);
 
   return (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { listHosts } from '../../src/store/hosts';
@@ -26,13 +26,26 @@ export default function Rules() {
     if (host) getRules(host).then(setLocal).catch(e => setError(`Couldn't load rules: ${e.message}`));
   }, [host]);
 
-  const toggle = async (key: keyof ApprovalRules, value: boolean) => {
+  // Saves go out one at a time, in the order the switches were flipped, so responses can't arrive
+  // out of order. The Bridge's answer replaces local state only once nothing else is waiting;
+  // a failed save puts back just its own switch.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const waiting = useRef(0);
+  const toggle = (key: keyof ApprovalRules, value: boolean) => {
     if (!host || !rules) return;
-    const prev = rules;
-    setLocal({ ...rules, [key]: value }); // optimistic
+    setLocal(r => r && { ...r, [key]: value }); // optimistic
     setError(undefined);
-    try { setLocal(await setRules(host, { [key]: value })); }
-    catch (e) { setLocal(prev); setError(`Couldn't save: ${e instanceof Error ? e.message : e}`); }
+    waiting.current++;
+    queue.current = queue.current.then(async () => {
+      try {
+        const saved = await setRules(host, { [key]: value });
+        if (--waiting.current === 0) setLocal(saved);
+      } catch (e) {
+        waiting.current--;
+        setLocal(r => r && { ...r, [key]: !value });
+        setError(`Couldn't save: ${e instanceof Error ? e.message : e}`);
+      }
+    });
   };
 
   return (

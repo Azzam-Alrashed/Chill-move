@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ApprovalRequest } from '../types';
 import { colors } from '../theme';
@@ -16,6 +16,9 @@ interface Props {
 export function ApprovalSheet({ request, frame, onAnswer, onStop }: Props) {
   const [busy, setBusy] = useState<'approve' | 'deny' | 'stop' | null>(null);
   const [error, setError] = useState<string>();
+
+  // An error belongs to the request it happened on.
+  useEffect(() => { setError(undefined); }, [request?.id]);
 
   const answer = async (approve: boolean) => {
     setBusy(approve ? 'approve' : 'deny');

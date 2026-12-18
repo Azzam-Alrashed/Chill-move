@@ -125,7 +125,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return send(res, 200, rules);
     if (req.method === 'PUT') {
       const b = await readBody(req);
-      if (!b || Object.entries(b).some(([k, v]) => !RULE_KEYS.includes(k) || typeof v !== 'boolean'))
+      if (!b || typeof b !== 'object' || Array.isArray(b) || Object.entries(b).some(([k, v]) => !RULE_KEYS.includes(k) || typeof v !== 'boolean'))
         return err(res, 400, 'bad_request', `rules must be booleans for: ${RULE_KEYS.join(', ')}`);
       rules = { ...rules, ...b };
       return send(res, 200, rules);
