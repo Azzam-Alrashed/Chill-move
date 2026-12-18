@@ -35,3 +35,12 @@ export interface ApprovalRules {
   credentials: boolean;
   everyAction: boolean;
 }
+
+/** GET /sessions item (FR-7). */
+export interface SessionSummary {
+  id: string;
+  prompt: string;
+  status: SessionStatus;
+  createdAt: number;
+  endedAt: number | null;
+}

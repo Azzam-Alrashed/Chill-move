@@ -19,7 +19,7 @@
 
 ## Phase 3: Takeover & History
 - [ ] Manual takeover: tap-to-click and keyboard (FR-13)
-- [ ] Session history and step screenshots (FR-7, FR-10)
+- [x] Session history and step screenshots (FR-7, FR-10)
 - [ ] Voice input for prompts (FR-4)
 
 ## Phase 4: Polish & Release

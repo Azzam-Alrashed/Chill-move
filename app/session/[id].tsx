@@ -6,6 +6,7 @@ import { answerApproval, control, sendMessage, subscribe } from '../../src/api/b
 import { AgentStep, ApprovalRequest, Host, SessionStatus } from '../../src/types';
 import { s, colors } from '../../src/theme';
 import { ApprovalSheet } from '../../src/components/ApprovalSheet';
+import { StepScreenshot } from '../../src/components/StepScreenshot';
 import { setOnScreenSession } from '../../src/notifications';
 
 // Which session screen currently owns notification silencing. Guarded so a stacked
@@ -20,6 +21,7 @@ export default function Session() {
   const [status, setStatus] = useState<SessionStatus>('running');
   const [msg, setMsg] = useState('');
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
+  const [viewing, setViewing] = useState<AgentStep | null>(null);
 
   const [active, setActive] = useState(AppState.currentState === 'active');
 
@@ -51,6 +53,7 @@ export default function Session() {
   }, [host, id, active]);
 
   if (!host) return <View style={s.screen} />;
+  const ended = status === 'done' || status === 'failed' || status === 'stopped';
   const btn = (label: string, onPress: () => void, color = colors.card) => (
     <Pressable style={[s.smallButton, { backgroundColor: color }]} onPress={onPress}><Text style={s.buttonText}>{label}</Text></Pressable>
   );
@@ -63,20 +66,25 @@ export default function Session() {
       </View>
       <View style={s.row}>
         <Text style={[s.muted, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
-        {status === 'paused' ? btn('Resume', () => control(host, id, 'resume')) : btn('Pause', () => control(host, id, 'pause'))}
-        {btn('STOP', () => control(host, id, 'stop'), colors.danger)}
+        {!ended && (status === 'paused' ? btn('Resume', () => control(host, id, 'resume')) : btn('Pause', () => control(host, id, 'pause')))}
+        {!ended && btn('STOP', () => control(host, id, 'stop'), colors.danger)}
       </View>
       <FlatList
         style={{ flex: 1 }}
         data={steps}
         keyExtractor={st => st.id}
         renderItem={({ item }) => (
-          <View style={s.card}>
+          <Pressable
+            style={s.card}
+            disabled={!item.screenshotUrl}
+            onPress={() => setViewing(item)}
+            accessibilityHint={item.screenshotUrl ? 'Shows the screenshot from this step' : undefined}>
             <Text style={s.text}>{item.summary}</Text>
-            {item.action && <Text style={s.muted}>{item.action}</Text>}
-          </View>
+            {item.action && <Text style={s.muted}>{item.action}{item.screenshotUrl ? '  ·  🖼' : ''}</Text>}
+          </Pressable>
         )}
       />
+      <StepScreenshot host={host} step={viewing} onClose={() => setViewing(null)} />
       <ApprovalSheet
         request={approval}
         frame={frame}
@@ -87,10 +95,12 @@ export default function Session() {
           setApproval(null);
         }}
       />
-      <View style={s.row}>
-        <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} />
-        {btn('Send', () => { if (msg.trim()) { sendMessage(host, id, msg.trim()); setMsg(''); } })}
-      </View>
+      {!ended && (
+        <View style={s.row}>
+          <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} />
+          {btn('Send', () => { if (msg.trim()) { sendMessage(host, id, msg.trim()); setMsg(''); } })}
+        </View>
+      )}
     </View>
   );
 }

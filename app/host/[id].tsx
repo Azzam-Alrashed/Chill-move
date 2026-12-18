@@ -29,6 +29,9 @@ export default function NewTask() {
       <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/rules/${id}`)}>
         <Text style={s.buttonText}>Approval Rules</Text>
       </Pressable>
+      <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/history/${id}`)}>
+        <Text style={s.buttonText}>History</Text>
+      </Pressable>
     </View>
   );
 }

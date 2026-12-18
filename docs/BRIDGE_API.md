@@ -62,7 +62,7 @@ Response: `200 { "status": SessionStatus }`. `stop` is the kill switch: it must 
 Body: `{ "approve": true }`. Response: `204`. If the request was already answered, the Bridge returns `invalid_state`.
 
 ### `GET /sessions/:id/steps/:stepId/screenshot`
-Returns `image/jpeg`.
+Returns the screenshot taken at that step as `image/jpeg` (the mock bridge serves `image/png`). It requires the same `Authorization` header as other requests. Returns `404 not_found` if the step has no screenshot. Clients must use the step's `screenshotUrl` rather than building this path themselves, and a step without `screenshotUrl` has no screenshot (FR-10).
 
 ### `POST /devices`
 Registers a phone for push notifications (FR-12). Re-sent on every app launch, so it must be idempotent per token.

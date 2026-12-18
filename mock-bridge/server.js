@@ -143,6 +143,7 @@ const server = http.createServer(async (req, res) => {
     const ended = ['done', 'failed', 'stopped'].includes(s.status);
     if (req.method === 'GET' && p.length === 2) return send(res, 200, { ...pub(s), steps: s.steps });
     if (req.method === 'GET' && p[2] === 'steps' && p[4] === 'screenshot') {
+      if (!s.steps.some(st => st.id === p[3] && st.screenshotUrl)) return err(res, 404, 'not_found', 'No screenshot for that step');
       res.writeHead(200, { 'Content-Type': 'image/png' });
       return res.end(Buffer.from(FRAME, 'base64'));
     }
