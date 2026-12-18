@@ -54,10 +54,15 @@ Session history.
 ```
 
 ### `POST /sessions/:id/message`
-Sends a follow-up instruction. Body: `{ "text": "also check Friday" }`. Response: `204`.
+Sends a follow-up instruction. Body: `{ "text": "also check Friday" }`. Response: `204`. Errors: `bad_request` for empty text, and `invalid_state` once the session has ended.
 
 ### `POST /sessions/:id/pause` | `/resume` | `/stop`
-Response: `200 { "status": SessionStatus }`. `stop` is the kill switch: it must halt all input to the host immediately, whatever state the session is in.
+Response: `200 { "status": SessionStatus }`.
+
+- **`stop`** is the kill switch. It must halt all input to the host immediately, whatever state the session is in, and it is idempotent: stopping a session that has already ended returns `200` with that session's final status (`done`, `failed` or `stopped`), unchanged.
+- **`pause`** returns `invalid_state` unless the status is `running`.
+- **`resume`** returns `invalid_state` unless the status is `paused`, and also while a takeover is on.
+- **`pause`** and **`resume`** both return `invalid_state` once the session has ended.
 
 ### `POST /sessions/:id/approvals/:reqId`
 Body: `{ "approve": boolean }`. Response: `204`. `approve` must be a JSON boolean: a string such as `"false"`, a missing field or a non-JSON body returns `400 bad_request` and leaves the approval pending. If the request was already answered, the Bridge returns `invalid_state`.

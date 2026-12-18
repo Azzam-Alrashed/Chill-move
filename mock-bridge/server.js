@@ -251,6 +251,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && ['pause', 'resume', 'stop'].includes(p[2])) {
       if (p[2] === 'resume' && s.takeover) return err(res, 409, 'invalid_state', 'End takeover to resume');
+      if (ended && p[2] === 'stop') return send(res, 200, { status: s.status }); // kill switch is idempotent
       if (ended) return err(res, 409, 'invalid_state', 'Session ended');
       if (p[2] === 'stop') { if (s.takeover) endTakeover(s, null, 'stopped'); else setStatus(s, 'stopped'); }
       else if (p[2] === 'pause') { if (s.status !== 'running') return err(res, 409, 'invalid_state', 'Not running'); setStatus(s, 'paused'); }
