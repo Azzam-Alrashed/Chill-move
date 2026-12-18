@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, router, useFocusEffect } from 'expo-router';
 import { Host } from '../src/types';
 import { listHosts, removeHost, renameHost } from '../src/store/hosts';
@@ -92,7 +92,7 @@ export default function Hosts() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-      <Link href="/pair" asChild><Pressable style={[s.button, target]} accessibilityRole="button" accessibilityLabel="Pair a new host"><Text style={s.buttonText}>Pair Host</Text></Pressable></Link>
+      <Link href="/pair" asChild><Pressable style={StyleSheet.flatten([s.button, target])} accessibilityRole="button" accessibilityLabel="Pair a new host"><Text style={s.buttonText}>Pair Host</Text></Pressable></Link>
     </View>
   );
 }
