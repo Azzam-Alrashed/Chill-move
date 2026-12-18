@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { listHosts } from '../../src/store/hosts';
+import { useHost } from '../../src/useHost';
+import { MissingHost } from '../../src/components/MissingHost';
 import { listSessions } from '../../src/api/history';
 import { Host, SessionStatus, SessionSummary } from '../../src/types';
 import { s, colors } from '../../src/theme';
@@ -22,7 +23,7 @@ const dur = (a: number, b: number | null) => {
 /** Past sessions on one host (FR-7). */
 export default function History() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [host, setHost] = useState<Host>();
+  const host = useHost(id);
   const [items, setItems] = useState<SessionSummary[]>();
   const [more, setMore] = useState(true);
   // 'first' = nothing shown yet, 'pull' = pull-to-refresh, 'more' = next page, 'quiet' = refresh on focus.
@@ -32,7 +33,7 @@ export default function History() {
   const busyRef = useRef(false);
   const show = (next: SessionSummary[]) => { itemsRef.current = next; setItems(next); };
 
-  const load = useCallback(async (kind: 'first' | 'pull' | 'more' | 'quiet', h: Host | undefined) => {
+  const load = useCallback(async (kind: 'first' | 'pull' | 'more' | 'quiet', h: Host | null | undefined) => {
     if (!h || busyRef.current) return;
     busyRef.current = true; setBusy(kind); setError(undefined);
     try {
@@ -56,13 +57,15 @@ export default function History() {
 
   // Refresh on focus so a just-finished session shows up.
   useFocusEffect(useCallback(() => {
-    listHosts().then(hs => { const h = hs.find(x => x.id === id); setHost(h); load(itemsRef.current ? 'quiet' : 'first', h); });
-  }, [id, load]));
+    load(itemsRef.current ? 'quiet' : 'first', host);
+  }, [host, load]));
+
+  if (host === null) return <MissingHost />;
 
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ title: host ? `${host.name} · History` : 'History' }} />
-      {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>Couldn't load history: {error}</Text>}
+      {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>Couldn’t load history: {error}</Text>}
       {error && !items && <Pressable style={s.button} onPress={() => load('first', host)}><Text style={s.buttonText}>Try again</Text></Pressable>}
       {!items && !error && <ActivityIndicator color={colors.muted} />}
       {items && (

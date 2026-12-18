@@ -6,16 +6,23 @@ import { colors } from '../theme';
 
 /** Full-screen viewer for one step's screenshot (FR-10). Tap anywhere to close. */
 export function StepScreenshot({ host, step, onClose }: { host: Host; step: AgentStep | null; onClose: () => void }) {
-  const [src, setSrc] = useState<ImageURISource>();
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
+  // What was loaded, tagged with the screenshot it belongs to; anything for another step counts as "loading".
+  const key = step?.screenshotUrl;
+  const [loaded, setLoaded] = useState<{ key: string; src?: ImageURISource; state: 'loading' | 'ok' | 'error' }>();
+  const current = loaded && loaded.key === key ? loaded : undefined;
+  const src = current?.src;
+  const state = current?.state ?? 'loading';
+  const mark = (next: 'ok' | 'error') => setLoaded(l => (l && l.key === key ? { ...l, state: next } : l));
 
   useEffect(() => {
-    setSrc(undefined); setState('loading');
-    if (!step?.screenshotUrl) return;
+    if (!key) return;
     let cancelled = false; // a lookup for a step that is no longer shown must not win
-    screenshotSource(host, step.screenshotUrl).then(src => { if (!cancelled) setSrc(src); }, () => { if (!cancelled) setState('error'); });
+    screenshotSource(host, key).then(
+      found => { if (!cancelled) setLoaded(l => (l?.key === key && l.state === 'ok' ? l : { key, src: found, state: 'loading' })); },
+      () => { if (!cancelled) setLoaded({ key, state: 'error' }); },
+    );
     return () => { cancelled = true; };
-  }, [host, step]);
+  }, [host, key]);
 
   return (
     <Modal visible={!!step} transparent animationType="fade" onRequestClose={onClose}>
@@ -23,7 +30,7 @@ export function StepScreenshot({ host, step, onClose }: { host: Host; step: Agen
         <Text style={st.caption}>{step?.summary}</Text>
         {step?.action && <Text style={st.action}>{step.action}</Text>}
         <View style={st.frame}>
-          {src && <Image source={src} style={StyleSheet.absoluteFill} resizeMode="contain" onLoad={() => setState('ok')} onError={() => setState('error')} />}
+          {src && <Image source={src} style={StyleSheet.absoluteFill} resizeMode="contain" onLoad={() => mark('ok')} onError={() => mark('error')} />}
           {state === 'loading' && <ActivityIndicator color={colors.muted} />}
           {state === 'error' && <Text style={st.muted}>Screenshot unavailable</Text>}
         </View>

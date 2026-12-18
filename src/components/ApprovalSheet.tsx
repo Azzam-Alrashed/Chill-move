@@ -12,15 +12,29 @@ interface Props {
   onStop: () => Promise<unknown>;
 }
 
+const ARM_DELAY_MS = 700;
+
 /** Bottom sheet shown when the agent asks before a sensitive action (FR-11). */
 export function ApprovalSheet({ request, frame, onAnswer, onStop }: Props) {
   const [busy, setBusy] = useState<'approve' | 'deny' | 'stop' | null>(null);
-  const [error, setError] = useState<string>();
+  // An error belongs to the request it happened on, so it is stored with that request's id.
+  const [failure, setFailure] = useState<{ id?: string; message: string }>();
+  const error = failure && failure.id === request?.id ? failure.message : undefined;
+  const setError = (message: string | undefined) => setFailure(message === undefined ? undefined : { id: request?.id, message });
 
-  // An error belongs to the request it happened on.
-  useEffect(() => { setError(undefined); }, [request?.id]);
+  // The sheet can slide in under a finger already on its way to something else, so Approve and Deny
+  // ignore taps for a moment after each new request appears. STOP is never held back.
+  const [armedId, setArmedId] = useState<string>();
+  const requestId = request?.id;
+  useEffect(() => {
+    // No request: disarm, so the same request showing again (after a reconnect) waits again.
+    const t = setTimeout(() => setArmedId(requestId), requestId ? ARM_DELAY_MS : 0);
+    return () => clearTimeout(t);
+  }, [requestId]);
+  const armed = !!requestId && armedId === requestId;
 
   const answer = async (approve: boolean) => {
+    if (!armed) return;
     setBusy(approve ? 'approve' : 'deny');
     setError(undefined);
     try { await onAnswer(approve); }
@@ -52,10 +66,10 @@ export function ApprovalSheet({ request, frame, onAnswer, onStop }: Props) {
           <Text style={st.hint}>The agent is paused until you decide.</Text>
           {error && <Text style={st.error}>{error}</Text>}
           <View style={st.row}>
-            <Pressable accessibilityRole="button" disabled={!!busy} style={[st.btn, { backgroundColor: colors.danger }, !!busy && st.dim]} onPress={() => answer(false)}>
+            <Pressable accessibilityRole="button" disabled={!!busy || !armed} style={[st.btn, { backgroundColor: colors.danger }, (!!busy || !armed) && st.dim]} onPress={() => answer(false)}>
               {busy === 'deny' ? <ActivityIndicator color="#fff" /> : <Text style={st.btnText}>Deny</Text>}
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={!!busy} style={[st.btn, { backgroundColor: colors.ok }, !!busy && st.dim]} onPress={() => answer(true)}>
+            <Pressable accessibilityRole="button" disabled={!!busy || !armed} style={[st.btn, { backgroundColor: colors.ok }, (!!busy || !armed) && st.dim]} onPress={() => answer(true)}>
               {busy === 'approve' ? <ActivityIndicator color="#000" /> : <Text style={[st.btnText, { color: '#000' }]}>Approve</Text>}
             </Pressable>
           </View>

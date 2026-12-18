@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { listHosts } from '../../src/store/hosts';
+import { useHost } from '../../src/useHost';
+import { MissingHost } from '../../src/components/MissingHost';
 import { getRules, setRules } from '../../src/api/bridge';
-import { ApprovalRules, Host } from '../../src/types';
+import { ApprovalRules } from '../../src/types';
 import { s, colors } from '../../src/theme';
 
 const ITEMS: { key: keyof ApprovalRules; label: string; hint: string }[] = [
@@ -17,11 +18,10 @@ const ITEMS: { key: keyof ApprovalRules; label: string; hint: string }[] = [
 /** Per-host approval rules (FR-15). Stored on the host's Bridge. */
 export default function Rules() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [host, setHost] = useState<Host>();
+  const host = useHost(id);
   const [rules, setLocal] = useState<ApprovalRules>();
   const [error, setError] = useState<string>();
 
-  useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === id))); }, [id]);
   useEffect(() => {
     if (host) getRules(host).then(setLocal).catch(e => setError(`Couldn't load rules: ${e.message}`));
   }, [host]);
@@ -47,6 +47,8 @@ export default function Rules() {
       }
     });
   };
+
+  if (host === null) return <MissingHost />;
 
   return (
     <View style={s.screen}>
