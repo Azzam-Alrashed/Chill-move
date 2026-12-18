@@ -88,7 +88,7 @@ export default function NotifySettings() {
             <Text style={s.title}>{it.label}</Text>
             <Text style={s.muted}>{it.hint}</Text>
           </View>
-          <Switch accessibilityLabel={it.label} accessibilityHint={it.hint} disabled={noToken} value={shown[it.key]} onValueChange={v => toggle(it.key, v)} trackColor={{ true: colors.ok }} />
+          <Switch accessibilityLabel={it.label} accessibilityHint={it.hint} accessibilityState={{ disabled: noToken, checked: !!shown[it.key] }} disabled={noToken} value={shown[it.key]} onValueChange={v => toggle(it.key, v)} trackColor={{ true: colors.ok }} />
         </View>
       ))}
       {!noToken && prefs && !prefs.approval && (

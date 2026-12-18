@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View 
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
-import { startSession } from '../../src/api/bridge';
+import { BridgeError, startSession } from '../../src/api/bridge';
 import { getActiveSession } from '../../src/api/history';
 import { SessionSummary } from '../../src/types';
 import { s, colors } from '../../src/theme';
@@ -27,7 +27,10 @@ export default function NewTask() {
     try {
       const { id: sid } = await startSession(host, prompt.trim());
       router.replace(`/session/${sid}?host=${host.id}`);
-    } catch (e) { Alert.alert('Failed to start', String(e)); }
+    } catch (e) {
+      const busy = e instanceof BridgeError && e.code === 'busy';
+      Alert.alert('Couldn’t start', busy ? 'This host is already running a task. Resume watching it or stop it first.' : e instanceof Error ? e.message : String(e));
+    }
   };
 
   if (host === null) return <MissingHost />;
@@ -50,7 +53,7 @@ export default function NewTask() {
         </Pressable>
       )}
       <TextInput accessibilityLabel="Task for the agent" style={[s.input, { minHeight: 120 }]} multiline placeholder="What should the agent do?" placeholderTextColor={colors.muted} value={prompt} onChangeText={setPrompt} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Start task" style={s.button} onPress={start}><Text style={s.buttonText}>Start</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={running ? 'Start disabled: a task is already running' : 'Start task'} accessibilityState={{ disabled: !!running }} disabled={!!running} style={[s.button, !!running && { opacity: 0.4 }]} onPress={start}><Text style={s.buttonText}>{running ? 'A task is running' : 'Start'}</Text></Pressable>
       <Pressable accessibilityRole="button" style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/rules/${id}`)}>
         <Text style={s.buttonText}>Approval Rules</Text>
       </Pressable>

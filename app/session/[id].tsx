@@ -152,7 +152,8 @@ export default function Session() {
       <Text style={s.buttonText}>{label}</Text>
     </Pressable>
   );
-  const connBanner = conn === 'closed' || gone ? 'Live view unavailable on this host · showing the saved record'
+  const shownStatus = conn === 'closed' || gone ? 'unavailable' : status.replace('_', ' ');
+  const connBanner = conn === 'closed' || gone ? 'This session is gone from the host · showing the last saved record'
     : !ended && !connected && active
     ? conn === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
     : null;
@@ -176,7 +177,7 @@ export default function Session() {
       </View>
       {/* Wraps instead of clipping when Dynamic Type makes the buttons wide. */}
       <View style={[s.row, st.wrapRow]}>
-        <Text accessibilityLabel={`Status: ${status.replace('_', ' ')}`} style={[s.muted, { flexShrink: 1 }, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
+        <Text accessibilityLabel={`Status: ${shownStatus}`} style={[s.muted, { flexShrink: 1 }, status === 'awaiting_approval' && { color: colors.warn }, (status === 'failed' || conn === 'closed' || gone) && { color: colors.danger }]}>{shownStatus}</Text>
         {!ended && approval && approval.id === dismissedId && btn('Review approval', () => setDismissedId(undefined), colors.warn)}
         {!ended && status !== 'awaiting_approval' && btn(live ? 'Hand back' : 'Take over', toggleTakeover, live ? colors.warn : colors.card, !connected)}
         {!ended && !live && (status === 'paused' ? btn('Resume', () => act(control(host, id, 'resume')), undefined, !connected) : btn('Pause', () => act(control(host, id, 'pause')), undefined, !connected))}
@@ -277,9 +278,9 @@ export default function Session() {
       />
       {!ended && !live && (
         <View style={s.row}>
-          <TextInput accessibilityLabel="Follow-up message to the agent" style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg}
+          <TextInput accessibilityLabel="Follow-up message to the agent" style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} editable={connected}
             returnKeyType="send" submitBehavior="submit" onSubmitEditing={sendFollowUp} />
-          {btn('Send', sendFollowUp, undefined, false, 'Send follow-up')}
+          {btn('Send', sendFollowUp, undefined, !connected, 'Send follow-up')}
         </View>
       )}
     </KeyboardAvoidingView>
