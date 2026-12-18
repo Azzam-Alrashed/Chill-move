@@ -2,6 +2,7 @@
 import { Host, NotificationPrefs } from '../types';
 import { getToken } from '../store/hosts';
 import { currentPushToken } from '../notifications';
+import { bridgeError } from './bridge';
 
 /** Thrown when this phone has no push token (simulator, permission denied, no EAS project). */
 export class NoPushTokenError extends Error {
@@ -18,7 +19,7 @@ async function req(host: Host, method: 'GET' | 'PUT', body?: Partial<Notificatio
     headers: { Authorization: `Bearer ${await getToken(host.id)}`, 'Content-Type': 'application/json' },
     ...(body && { body: JSON.stringify({ ...body, pushToken }) }),
   });
-  if (!res.ok) throw new Error(`/notifications failed: ${res.status}`);
+  if (!res.ok) throw await bridgeError(res, '/notifications');
   return res.json();
 }
 

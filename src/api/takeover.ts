@@ -2,6 +2,7 @@
 import { Host, SessionStatus, TakeoverInput } from '../types';
 import { getToken } from '../store/hosts';
 import { getClientId } from '../clientId';
+import { bridgeError } from './bridge';
 
 async function call(host: Host, path: string, body: unknown) {
   const res = await fetch(`${host.url}${path}`, {
@@ -9,10 +10,7 @@ async function call(host: Host, path: string, body: unknown) {
     headers: { Authorization: `Bearer ${await getToken(host.id)}`, 'Content-Type': 'application/json', 'X-Client-Id': await getClientId() },
     body: JSON.stringify(body),
   });
-  if (!res.ok) {
-    const msg = await res.json().then(j => j?.error?.message).catch(() => undefined);
-    throw new Error(msg ?? `${path} failed: ${res.status}`);
-  }
+  if (!res.ok) throw await bridgeError(res, path);
   return res.status === 204 ? undefined : res.json();
 }
 

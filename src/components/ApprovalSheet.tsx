@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } fr
 import { ApprovalRequest } from '../types';
 import { colors } from '../theme';
 import { frameUri } from '../frame';
+import { BridgeError } from '../api/bridge';
 
 interface Props {
   request: ApprovalRequest | null;
@@ -19,10 +20,16 @@ interface Props {
 }
 
 /** True when the error means the session or request no longer exists on the host. */
-const isGone = (e: unknown) => /\b404\b|not_found|unknown session|no such pending/i.test(e instanceof Error ? e.message : String(e));
+const isGone = (e: unknown) =>
+  e instanceof BridgeError ? e.status === 404 : /\b404\b|not_found/i.test(e instanceof Error ? e.message : String(e));
 
 /** Plain words for the user: never paths, status codes or stack text. */
 function friendly(e: unknown, action: 'answer' | 'stop'): string {
+  if (e instanceof BridgeError) {
+    if (e.status === 401) return 'The host no longer accepts this phone. Pair it again.';
+    if (e.code === 'invalid_state') return action === 'stop' ? 'The session has already ended.' : 'This request was already answered or the session ended.';
+    if (e.status === 400) return 'The host didn’t understand that answer. Try again.';
+  }
   const m = e instanceof Error ? e.message : String(e);
   if (/network request failed|failed to fetch|timeout|offline/i.test(m)) return 'Can’t reach the host. Check the connection and try again.';
   if (/\b401\b|unauthori[sz]ed/i.test(m)) return 'The host no longer accepts this phone. Pair it again.';
