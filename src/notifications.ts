@@ -4,10 +4,21 @@ import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 
-// Show banners even while the app is open (except for the session already on screen — see session screen).
+let onScreen: string | null = null;
+/** The session screen calls this so its own notifications stay silent while it is visible. */
+export const setOnScreenSession = (id: string | null) => { onScreen = id; };
+
+// Show banners even while the app is open, except for the session already on screen.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  handleNotification: async n => {
+    const show = !onScreen || n.request.content.data?.sessionId !== onScreen;
+    return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+  },
 });
+
+let lastToken: string | null = null;
+/** The token from the last successful getPushToken(); never prompts for permission. */
+export const knownPushToken = () => lastToken;
 
 /** Returns the Expo push token, or null if push is unavailable (simulator, no permission, no EAS projectId). */
 export async function getPushToken(): Promise<string | null> {
@@ -19,7 +30,7 @@ export async function getPushToken(): Promise<string | null> {
   if (!granted) return null;
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
   if (!projectId) { console.warn('Push disabled: no EAS projectId (run `eas init`).'); return null; }
-  try { return (await Notifications.getExpoPushTokenAsync({ projectId })).data; }
+  try { return (lastToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data); }
   catch (e) { console.warn('Push token failed', e); return null; }
 }
 

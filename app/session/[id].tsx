@@ -6,6 +6,7 @@ import { answerApproval, control, sendMessage, subscribe } from '../../src/api/b
 import { AgentStep, ApprovalRequest, Host, SessionStatus } from '../../src/types';
 import { s, colors } from '../../src/theme';
 import { ApprovalSheet } from '../../src/components/ApprovalSheet';
+import { setOnScreenSession } from '../../src/notifications';
 
 export default function Session() {
   const { id, host: hostId } = useLocalSearchParams<{ id: string; host: string }>();
@@ -16,6 +17,7 @@ export default function Session() {
   const [msg, setMsg] = useState('');
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
 
+  useEffect(() => { setOnScreenSession(id); return () => setOnScreenSession(null); }, [id]);
   useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === hostId))); }, [hostId]);
 
   useEffect(() => {

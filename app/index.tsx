@@ -3,7 +3,8 @@ import { FlatList, Pressable, Text, View, Alert } from 'react-native';
 import { Link, router, useFocusEffect } from 'expo-router';
 import { Host, HostStatus } from '../src/types';
 import { listHosts, removeHost } from '../src/store/hosts';
-import { getStatus } from '../src/api/bridge';
+import { getStatus, unregisterDevice } from '../src/api/bridge';
+import { knownPushToken } from '../src/notifications';
 import { s, colors } from '../src/theme';
 
 const dot: Record<HostStatus, string> = { online: colors.ok, busy: colors.warn, offline: colors.muted };
@@ -31,7 +32,12 @@ export default function Hosts() {
             onPress={() => router.push(`/host/${item.id}`)}
             onLongPress={() => Alert.alert('Remove host?', item.name, [
               { text: 'Cancel' },
-              { text: 'Remove', style: 'destructive', onPress: () => removeHost(item.id).then(load) },
+              { text: 'Remove', style: 'destructive', onPress: async () => {
+                const pt = knownPushToken();
+                if (pt) await unregisterDevice(item, pt).catch(() => {}); // needs the host token, so before removeHost
+                await removeHost(item.id);
+                load();
+              } },
             ])}>
             <Text style={s.title}><Text style={{ color: dot[item.status ?? 'offline'] }}>● </Text>{item.name}</Text>
             <Text style={s.muted}>{item.url} · {item.status ?? '…'}</Text>

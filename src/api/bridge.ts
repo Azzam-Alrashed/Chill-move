@@ -25,6 +25,10 @@ export async function getStatus(host: Host): Promise<HostStatus> {
 export const registerDevice = (host: Host, pushToken: string) =>
   post(host, '/devices', { pushToken, platform: Platform.OS, hostId: host.id });
 
+export async function unregisterDevice(host: Host, pushToken: string) {
+  await fetch(`${host.url}/devices/${encodeURIComponent(pushToken)}`, { method: 'DELETE', headers: await headers(host) });
+}
+
 export const startSession = (host: Host, prompt: string): Promise<{ id: string }> => post(host, '/sessions', { prompt });
 export const sendMessage = (host: Host, id: string, text: string) => post(host, `/sessions/${id}/message`, { text });
 export const control = (host: Host, id: string, action: 'pause' | 'resume' | 'stop') => post(host, `/sessions/${id}/${action}`);

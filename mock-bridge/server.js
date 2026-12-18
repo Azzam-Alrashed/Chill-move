@@ -16,10 +16,13 @@ const devices = new Map(); // pushToken -> { platform, hostId }
 // FR-12: push via Expo push service. Skipped (logged) when no devices are registered.
 async function push(s, title, body) {
   if (!devices.size) return;
+  const tokens = [...devices.keys()];
   const messages = [...devices].map(([to, d]) => ({ to, title, body, sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
   try {
-    const r = await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(messages) });
+    const r = await fetch(process.env.PUSH_URL || 'https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(messages) });
     console.log('push', title, r.status);
+    const { data = [] } = await r.json().catch(() => ({}));
+    data.forEach((t, i) => { if (t.details?.error === 'DeviceNotRegistered') devices.delete(tokens[i]); });
   } catch (e) { console.log('push failed', e.message); }
 }
 
@@ -91,6 +94,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/status')
     return send(res, 200, { status: activeId ? 'busy' : 'online', version: '0.1.0-mock', activeSessionId: activeId });
 
+  if (req.method === 'DELETE' && p[0] === 'devices' && p.length === 2) { devices.delete(decodeURIComponent(p[1])); return send(res, 204); }
   if (req.method === 'POST' && url.pathname === '/devices') {
     const b = await readBody(req);
     if (!b?.pushToken) return err(res, 400, 'bad_request', 'pushToken required');

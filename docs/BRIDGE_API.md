@@ -71,6 +71,9 @@ Registers a phone for push notifications (FR-12). Re-sent on every app launch, s
 ```
 → `204`
 
+### `DELETE /devices/:pushToken`
+Stops pushes to that phone; the app calls it when the host is removed. The token is URL-encoded. Response: `204`, also for an unknown token.
+
 ### Push notifications
 The Bridge sends pushes through the Expo push API (`https://exp.host/--/api/v2/push/send`) for these events:
 
