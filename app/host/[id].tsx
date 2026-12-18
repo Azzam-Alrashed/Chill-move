@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
@@ -31,6 +31,7 @@ export default function NewTask() {
   };
 
   if (host === null) return <MissingHost />;
+  if (!host) return <View style={[s.screen, { justifyContent: 'center' }]}><ActivityIndicator color={colors.muted} accessibilityLabel="Loading host" /></View>;
 
   // keyboardShouldPersistTaps: the first tap on Start must press it, not just dismiss the keyboard.
   return (

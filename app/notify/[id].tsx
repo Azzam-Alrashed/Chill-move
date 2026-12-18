@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Switch, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
@@ -30,13 +30,14 @@ export default function NotifySettings() {
   const host = useHost(id);
   const [prefs, setLocal] = useState<NotificationPrefs>();
   const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0); // bumped by Try again
 
   // Settings are kept per phone, keyed by its push token; without a token there is nothing to load or save.
   const [noToken, setNoToken] = useState(false);
 
   useEffect(() => {
-    if (host) getNotifyPrefs(host).then(setLocal).catch(e => (isNoToken(e) ? setNoToken(true) : setError(`Couldn't load settings: ${e.message}`)));
-  }, [host]);
+    if (host) getNotifyPrefs(host).then(setLocal).catch(e => (isNoToken(e) ? setNoToken(true) : setError(`Couldn’t load settings: ${e.message}`)));
+  }, [host, attempt]);
 
   // The switches only matter if this phone can receive pushes at all.
   const [push, setPush] = useState<Awaited<ReturnType<typeof pushAvailability>>>();
@@ -74,8 +75,13 @@ export default function NotifySettings() {
       <Stack.Screen options={{ title: 'Notifications' }} />
       <Text style={[s.muted, { marginBottom: 12 }]}>Send a push from {host?.name ?? 'this host'} when:</Text>
       {why && <Text style={[s.muted, { color: colors.warn, marginBottom: 12 }]}>⚠︎ {NO_PUSH[why]}</Text>}
-      {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>{error}</Text>}
-      {!shown && !error && <ActivityIndicator color={colors.muted} />}
+      {error && <Text accessibilityRole="alert" style={{ color: colors.danger, marginBottom: 12 }}>{error}</Text>}
+      {error && !shown && (
+        <Pressable accessibilityRole="button" style={[s.button, { backgroundColor: colors.card }]} onPress={() => { setError(undefined); setAttempt(n => n + 1); }}>
+          <Text style={s.buttonText}>Try again</Text>
+        </Pressable>
+      )}
+      {!shown && !error && <ActivityIndicator color={colors.muted} accessibilityLabel="Loading settings" />}
       {shown && ITEMS.map(it => (
         <View key={it.key} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, noToken && { opacity: 0.5 }]}>
           <View style={{ flex: 1 }}>

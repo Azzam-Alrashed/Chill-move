@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
@@ -21,10 +21,11 @@ export default function Rules() {
   const host = useHost(id);
   const [rules, setLocal] = useState<ApprovalRules>();
   const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0); // bumped by Try again
 
   useEffect(() => {
-    if (host) getRules(host).then(setLocal).catch(e => setError(`Couldn't load rules: ${e.message}`));
-  }, [host]);
+    if (host) getRules(host).then(setLocal).catch(e => setError(`Couldn’t load rules: ${e.message}`));
+  }, [host, attempt]);
 
   // Saves go out one at a time, in the order the switches were flipped, so responses can't arrive
   // out of order. The Bridge's answer replaces local state only once nothing else is waiting;
@@ -53,8 +54,13 @@ export default function Rules() {
   return (
     <View style={s.screen}>
       <Text style={[s.muted, { marginBottom: 12 }]}>The agent on {host?.name ?? 'this host'} pauses and asks you before:</Text>
-      {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>{error}</Text>}
-      {!rules && !error && <ActivityIndicator color={colors.muted} />}
+      {error && <Text accessibilityRole="alert" style={{ color: colors.danger, marginBottom: 12 }}>{error}</Text>}
+      {error && !rules && (
+        <Pressable accessibilityRole="button" style={[s.button, { backgroundColor: colors.card }]} onPress={() => { setError(undefined); setAttempt(n => n + 1); }}>
+          <Text style={s.buttonText}>Try again</Text>
+        </Pressable>
+      )}
+      {!rules && !error && <ActivityIndicator color={colors.muted} accessibilityLabel="Loading rules" />}
       {rules && ITEMS.map(it => (
         <View key={it.key} style={[s.card, { flexDirection: 'row', alignItems: 'center' }]}>
           <View style={{ flex: 1 }}>
