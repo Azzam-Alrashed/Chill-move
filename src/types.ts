@@ -1,0 +1,28 @@
+export type HostStatus = 'online' | 'offline' | 'busy';
+
+export interface Host {
+  id: string;
+  name: string;
+  url: string; // https://host:port
+}
+
+export type SessionStatus = 'running' | 'paused' | 'awaiting_approval' | 'done' | 'failed' | 'stopped';
+
+export interface AgentStep {
+  id: string;
+  at: number;
+  summary: string;
+  action?: string;
+  screenshotUrl?: string;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  description: string;
+}
+
+export type BridgeEvent =
+  | { type: 'step'; step: AgentStep }
+  | { type: 'status'; status: SessionStatus }
+  | { type: 'approval'; request: ApprovalRequest }
+  | { type: 'frame'; data: string }; // base64 jpeg
