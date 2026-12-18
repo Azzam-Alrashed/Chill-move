@@ -13,6 +13,12 @@ module.exports = defineConfig([
     ignores: ['dist/*', '.expo/*', 'coverage/*', 'ios/*', 'android/*'],
   },
   {
+    // TypeScript already checks that imported names exist; this rule cannot follow `export *`
+    // through .d.ts files and reports false positives (e.g. Notifications.AndroidImportance).
+    files: ['**/*.{ts,tsx}'],
+    rules: { 'import/namespace': 'off' },
+  },
+  {
     // Node-side code: the mock bridge and tool configs.
     files: ['mock-bridge/**/*.js', '*.config.js', 'jest.setup.js'],
     languageOptions: { globals: { ...globals.node } },
