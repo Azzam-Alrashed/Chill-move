@@ -15,21 +15,29 @@ const sessions = new Map(); // id -> session
 let activeId = null;
 const devices = new Map(); // pushToken -> { platform, hostId }
 
-// FR-16: which events push. Stored per host (this Bridge).
+// FR-16: which events push, per phone (keyed by push token, like devices), so one phone muting
+// doesn't silence another. Missing entry = all on.
 const NOTIFY_KEYS = ['approval', 'done', 'failed'];
-let notifyPrefs = { approval: true, done: true, failed: true };
+const NOTIFY_DEFAULTS = { approval: true, done: true, failed: true };
+const notifyPrefs = new Map(); // pushToken -> prefs
+const prefsFor = token => ({ ...NOTIFY_DEFAULTS, ...notifyPrefs.get(token) });
+
+// FR-13: a takeover with no input for this long hands control back automatically.
+const TAKEOVER_IDLE_MS = Number(process.env.TAKEOVER_IDLE_MS) || 3 * 60 * 1000;
+const isPlainObject = b => !!b && typeof b === 'object' && !Array.isArray(b);
 
 // FR-12: push via Expo push service. Skipped when no devices are registered or the event is muted (FR-16).
+// `event` outside NOTIFY_KEYS (e.g. 'takeover') can't be muted.
 async function push(s, event, title, body) {
-  if (!devices.size) return;
-  if (!notifyPrefs[event]) return console.log('push muted', event);
-  const tokens = [...devices.keys()];
-  const messages = [...devices].map(([to, d]) => ({ to, title, body, sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
+  const targets = [...devices].filter(([to]) => !NOTIFY_KEYS.includes(event) || prefsFor(to)[event]);
+  if (!targets.length) return console.log('push skipped', event);
+  const tokens = targets.map(([to]) => to);
+  const messages = targets.map(([to, d]) => ({ to, title, body, sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
   try {
     const r = await fetch(process.env.PUSH_URL || 'https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(messages) });
     console.log('push', title, r.status);
     const { data = [] } = await r.json().catch(() => ({}));
-    data.forEach((t, i) => { if (t.details?.error === 'DeviceNotRegistered') devices.delete(tokens[i]); });
+    data.forEach((t, i) => { if (t.details?.error === 'DeviceNotRegistered') { devices.delete(tokens[i]); notifyPrefs.delete(tokens[i]); } });
   } catch (e) { console.log('push failed', e.message); }
 }
 
@@ -60,7 +68,7 @@ const readBody = req => new Promise(r => { let d = ''; req.on('data', c => (d +=
 const broadcast = (s, ev) => s.clients.forEach(ws => ws.readyState === 1 && ws.send(JSON.stringify(ev)));
 const setStatus = (s, status) => {
   s.status = status;
-  if (['done', 'failed', 'stopped'].includes(status)) { s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
+  if (['done', 'failed', 'stopped'].includes(status)) { clearTimeout(s.idleTimer); s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
   broadcast(s, { type: 'status', status });
   if (status === 'done') push(s, 'done', 'Task complete ✅', s.prompt);
   if (status === 'failed') push(s, 'failed', 'Task failed ❌', s.prompt);
@@ -83,9 +91,38 @@ function tick(s) {
   broadcast(s, { type: 'step', step });
 }
 
+// FR-13 takeover lifecycle. endTakeover restores the status from before takeover (a paused agent stays paused).
+function addStep(s, summary, extra = {}) {
+  const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary, ...extra };
+  s.steps.push(step); broadcast(s, { type: 'step', step });
+  return step;
+}
+function armIdle(s) {
+  clearTimeout(s.idleTimer);
+  s.idleTimer = setTimeout(() => {
+    if (!s.takeover) return;
+    endTakeover(s, 'Takeover timed out: control handed back');
+    push(s, 'takeover', 'Takeover ended ⏱', 'No input for a while, so the agent has control again.');
+  }, TAKEOVER_IDLE_MS);
+}
+function startTakeover(s, clientId) {
+  s.takeover = true; s.takeoverBy = clientId; s.beforeTakeover = s.status;
+  broadcast(s, { type: 'takeover', enabled: true });
+  addStep(s, 'User took over');
+  setStatus(s, 'paused');
+  armIdle(s);
+}
+function endTakeover(s, summary, status = s.beforeTakeover || 'running') {
+  clearTimeout(s.idleTimer);
+  s.takeover = false; s.takeoverBy = null; s.beforeTakeover = null;
+  broadcast(s, { type: 'takeover', enabled: false });
+  if (summary) addStep(s, summary);
+  if (status !== s.status) setStatus(s, status);
+}
+
 function startSession(prompt) {
   const id = `s_${Date.now().toString(36)}`;
-  const s = { id, prompt, status: 'running', createdAt: Date.now(), endedAt: null, steps: [], cursor: 0, clients: new Set(), pending: null, approvedAt: {}, takeover: false };
+  const s = { id, prompt, status: 'running', createdAt: Date.now(), endedAt: null, steps: [], cursor: 0, clients: new Set(), pending: null, approvedAt: {}, takeover: false, takeoverBy: null, beforeTakeover: null, idleTimer: null };
   s.steps.push({ id: 'st_0', at: Date.now(), summary: `Received task: ${prompt}` });
   s.timer = setInterval(() => tick(s), TICK_MS);
   s.frames = setInterval(() => (s.status === 'running' || s.takeover) && broadcast(s, { type: 'frame', data: FRAME }), FRAME_MS);
@@ -110,16 +147,23 @@ const server = http.createServer(async (req, res) => {
     let token;
     try { token = decodeURIComponent(p[1]); } catch { return err(res, 400, 'bad_request', 'Malformed token'); }
     devices.delete(token);
+    notifyPrefs.delete(token);
     return send(res, 204);
   }
   if (url.pathname === '/notifications') {
-    if (req.method === 'GET') return send(res, 200, notifyPrefs);
+    if (req.method === 'GET') {
+      const token = url.searchParams.get('pushToken');
+      if (!token) return err(res, 400, 'bad_request', 'pushToken query parameter required');
+      return send(res, 200, prefsFor(token));
+    }
     if (req.method === 'PUT') {
       const b = await readBody(req);
-      if (!b || Object.entries(b).some(([k, v]) => !NOTIFY_KEYS.includes(k) || typeof v !== 'boolean'))
+      if (!isPlainObject(b) || typeof b.pushToken !== 'string' || !b.pushToken) return err(res, 400, 'bad_request', 'Body must be an object with pushToken');
+      const { pushToken, ...prefs } = b;
+      if (Object.entries(prefs).some(([k, v]) => !NOTIFY_KEYS.includes(k) || typeof v !== 'boolean'))
         return err(res, 400, 'bad_request', `notifications must be booleans for: ${NOTIFY_KEYS.join(', ')}`);
-      notifyPrefs = { ...notifyPrefs, ...b };
-      return send(res, 200, notifyPrefs);
+      notifyPrefs.set(pushToken, { ...prefsFor(pushToken), ...prefs });
+      return send(res, 200, prefsFor(pushToken));
     }
   }
 
@@ -178,33 +222,31 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       if (typeof b?.enabled !== 'boolean') return err(res, 400, 'bad_request', 'enabled must be boolean');
       if (ended) return err(res, 409, 'invalid_state', 'Session ended');
+      const clientId = req.headers['x-client-id'];
+      if (!clientId) return err(res, 400, 'bad_request', 'X-Client-Id header required');
       if (b.enabled && s.status === 'awaiting_approval') return err(res, 409, 'invalid_state', 'Answer the pending approval first');
-      if (s.takeover !== b.enabled) {
-        s.takeover = b.enabled;
-        broadcast(s, { type: 'takeover', enabled: s.takeover });
-        const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary: b.enabled ? 'User took over' : 'User handed control back' };
-        s.steps.push(step); broadcast(s, { type: 'step', step });
-        setStatus(s, b.enabled ? 'paused' : 'running');
-      }
+      if (s.takeover && s.takeoverBy !== clientId) return err(res, 409, 'not_owner', 'Another phone is in control');
+      if (b.enabled && !s.takeover) startTakeover(s, clientId);
+      else if (!b.enabled && s.takeover) endTakeover(s, 'User handed control back');
       return send(res, 200, { status: s.status, takeover: s.takeover });
     }
     if (req.method === 'POST' && p[2] === 'input') {
       if (!s.takeover) return err(res, 409, 'invalid_state', 'Take over first');
+      if (req.headers['x-client-id'] !== s.takeoverBy) return err(res, 409, 'not_owner', 'Another phone is in control');
       const b = await readBody(req);
       let action;
       if (b?.kind === 'click' && [b.x, b.y].every(v => typeof v === 'number' && v >= 0 && v <= 1)) action = `click(${b.x.toFixed(3)}, ${b.y.toFixed(3)})`;
-      else if (b?.kind === 'type' && typeof b.text === 'string' && b.text) action = `type(${JSON.stringify(b.text)})`;
+      else if (b?.kind === 'type' && typeof b.text === 'string' && b.text) action = `type(${[...b.text].length} chars)`; // never record typed text: may be a password or code
       else if (b?.kind === 'key' && typeof b.key === 'string' && b.key) action = `key(${JSON.stringify(b.key)})`;
       else return err(res, 400, 'bad_request', 'Expected {kind:"click",x,y in 0..1} | {kind:"type",text} | {kind:"key",key}');
-      const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary: 'User input', action, screenshotUrl: `/sessions/${s.id}/steps/st_${s.steps.length + 1}/screenshot` };
-      s.steps.push(step); broadcast(s, { type: 'step', step });
+      addStep(s, 'User input', { action, screenshotUrl: `/sessions/${s.id}/steps/st_${s.steps.length + 1}/screenshot` });
+      armIdle(s);
       return send(res, 204);
     }
     if (req.method === 'POST' && ['pause', 'resume', 'stop'].includes(p[2])) {
       if (p[2] === 'resume' && s.takeover) return err(res, 409, 'invalid_state', 'End takeover to resume');
-      if (p[2] === 'stop') s.takeover = false;
       if (ended) return err(res, 409, 'invalid_state', 'Session ended');
-      if (p[2] === 'stop') setStatus(s, 'stopped');
+      if (p[2] === 'stop') { if (s.takeover) endTakeover(s, null, 'stopped'); else setStatus(s, 'stopped'); }
       else if (p[2] === 'pause') { if (s.status !== 'running') return err(res, 409, 'invalid_state', 'Not running'); setStatus(s, 'paused'); }
       else { if (s.status !== 'paused') return err(res, 409, 'invalid_state', 'Not paused'); setStatus(s, 'running'); }
       return send(res, 200, { status: s.status });
@@ -235,7 +277,7 @@ server.on('upgrade', (req, socket, head) => {
     ws.send(JSON.stringify({ type: 'status', status: s.status }));
     s.steps.forEach(step => ws.send(JSON.stringify({ type: 'step', step })));
     ws.send(JSON.stringify({ type: 'frame', data: FRAME }));
-    if (s.takeover) ws.send(JSON.stringify({ type: 'takeover', enabled: true }));
+    ws.send(JSON.stringify({ type: 'takeover', enabled: s.takeover })); // always, so a reconnecting phone can't keep a stale state
     if (s.pending) ws.send(JSON.stringify({ type: 'approval', request: { id: s.pending.id, description: s.pending.description } }));
     const ping = setInterval(() => ws.ping(), 20000);
     ws.on('close', () => clearInterval(ping));

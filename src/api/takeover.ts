@@ -1,11 +1,12 @@
 // Manual takeover (FR-13). Separate from bridge.ts by design.
 import { Host, SessionStatus, TakeoverInput } from '../types';
 import { getToken } from '../store/hosts';
+import { getClientId } from '../clientId';
 
 async function call(host: Host, path: string, body: unknown) {
   const res = await fetch(`${host.url}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${await getToken(host.id)}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${await getToken(host.id)}`, 'Content-Type': 'application/json', 'X-Client-Id': await getClientId() },
     body: JSON.stringify(body),
   });
   if (!res.ok) {

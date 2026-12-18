@@ -36,6 +36,7 @@ export default function Session() {
   const [viewing, setViewing] = useState<AgentStep | null>(null);
   const [takeover, setTakeoverOn] = useState(false);
   const [typed, setTyped] = useState('');
+  const [secure, setSecure] = useState(false); // mask the takeover type box (passwords, 2FA codes)
   const [inputError, setInputError] = useState<string>();
 
   const active = useSyncExternalStore(subscribeAppState, isForeground);
@@ -83,7 +84,11 @@ export default function Session() {
         if (e.status !== 'awaiting_approval') setApproval(null); // answered elsewhere or session ended
       } else if (e.type === 'approval') { setViewing(null); setApproval(e.request); } // iOS can't stack the two modals
       else if (e.type === 'takeover') setTakeoverOn(e.enabled);
-    }, setConn);
+    }, st => {
+      setConn(st);
+      // Takeover state is only trusted from the Bridge: drop it on every (re)subscribe until the replayed event arrives.
+      if (st === 'connecting' || st === 'reconnecting') setTakeoverOn(false);
+    });
   }, [host, id, active]);
 
   if (host === null) return <MissingHost />;
@@ -159,7 +164,9 @@ export default function Session() {
           <View style={[s.row, { marginVertical: 0 }]}>
             <TextInput
               style={[s.input, { flex: 1, marginBottom: 0 }]}
-              placeholder="Type on host…"
+              placeholder={secure ? 'Secret text (hidden)…' : 'Type on host…'}
+              secureTextEntry={secure}
+              textContentType={secure ? 'oneTimeCode' : 'none'}
               placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
@@ -170,6 +177,14 @@ export default function Session() {
               submitBehavior="submit"
               onSubmitEditing={() => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }}
             />
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: secure }}
+              accessibilityLabel="Hide what I type"
+              style={[s.smallButton, { backgroundColor: secure ? colors.warn : colors.card, paddingHorizontal: 12 }]}
+              onPress={() => setSecure(v => !v)}>
+              <Text style={[s.buttonText, secure && { color: '#000' }]}>{secure ? '🔒' : '🔓'}</Text>
+            </Pressable>
             {btn('Type', () => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }, undefined, !canAct)}
           </View>
           <View style={[s.row, { justifyContent: 'flex-start', marginVertical: 6 }]}>

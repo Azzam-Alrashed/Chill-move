@@ -14,6 +14,7 @@ This is the contract between the Chill Move app and the Bridge running on the ho
 | `not_found` | 404 | Unknown session or approval |
 | `busy` | 409 | The host is already running a session |
 | `invalid_state` | 409 | The action isn't valid in the current status |
+| `not_owner` | 409 | Another phone is in control of a takeover |
 | `bad_request` | 400 | Validation failed |
 
 ## Pairing
@@ -62,12 +63,14 @@ Response: `200 { "status": SessionStatus }`. `stop` is the kill switch: it must 
 Body: `{ "approve": true }`. Response: `204`. If the request was already answered, the Bridge returns `invalid_state`.
 
 ### `POST /sessions/:id/takeover`
-Turns manual takeover on or off (FR-13). Body: `{ "enabled": boolean }`. Response: `200 { "status": SessionStatus, "takeover": boolean }`.
+Turns manual takeover on or off (FR-13). Body: `{ "enabled": boolean }`. Header: `X-Client-Id: <stable per-install id>`, required. Response: `200 { "status": SessionStatus, "takeover": boolean }`.
 
-- **On:** the agent pauses (status becomes `paused`) and the user drives input.
-- **Off:** the agent resumes (status becomes `running`).
-- **Errors:** `invalid_state` if the session has ended, or if an approval is pending when turning takeover on.
-- While takeover is on, `resume` is rejected with `invalid_state`. `stop` always works and ends the takeover.
+- **On:** the agent pauses (status becomes `paused`) and the phone that sent the request owns the takeover.
+- **Off:** the status returns to whatever it was before the takeover. An agent the user had paused stays `paused`; otherwise it goes back to `running`.
+- **Ownership:** only the owning client may send input or turn takeover off. Any other client gets `409 not_owner`.
+- **Idle timeout:** after a few minutes with no input (3 minutes in the mock, set with `TAKEOVER_IDLE_MS`), the Bridge hands control back automatically. It records a step, broadcasts `takeover: false`, and sends a push titled "Takeover ended", which can't be muted.
+- **Errors:** `bad_request` if the header is missing. `invalid_state` if the session has ended, or if an approval is pending when turning takeover on.
+- While takeover is on, `resume` is rejected with `invalid_state`. `stop` always works: it ends the takeover and broadcasts `takeover: false`.
 
 ### `POST /sessions/:id/input`
 Sends one input action while taken over. Response: `204`.
@@ -76,7 +79,7 @@ Sends one input action while taken over. Response: `204`.
 | { kind: 'type'; text: string }
 | { kind: 'key'; key: string }            // e.g. "Enter", "Tab", "Escape", "Backspace", "cmd+c"
 ```
-Errors: `invalid_state` if takeover is off, and `bad_request` for a malformed body. Each input is recorded as a step in the session.
+Requires the owner's `X-Client-Id`. Errors: `invalid_state` if takeover is off, `not_owner` from any other client, and `bad_request` for a malformed body. Each input resets the idle timeout and is recorded as a step in the session. **Typed text is never recorded or replayed**: a `type` input is recorded only as `type(N chars)`, because it may be a password or a 2FA code.
 
 ### `GET /sessions/:id/steps/:stepId/screenshot`
 Returns the screenshot taken at that step as `image/jpeg` (the mock bridge serves `image/png`). It requires the same `Authorization` header as other requests. Returns `404 not_found` if the step has no screenshot. Clients must use the step's `screenshotUrl` rather than building this path themselves, and a step without `screenshotUrl` has no screenshot (FR-10).
@@ -102,9 +105,14 @@ The Bridge sends pushes through the Expo push API (`https://exp.host/--/api/v2/p
 
 Every push carries `data: { sessionId, hostId }`, and tapping it opens that session in the app. The Bridge drops a token when Expo answers `DeviceNotRegistered`.
 
-### `GET /notifications` → `200 NotificationPrefs`
+### `GET /notifications?pushToken=<token>` → `200 NotificationPrefs`
 ### `PUT /notifications`
-Chooses which events send a push (FR-16). The settings are stored per host, on the Bridge. A PUT takes a partial update, every value must be a boolean, and it returns the full prefs. Any unknown key or non-boolean value is rejected with `bad_request`. A muted event still goes out on the WebSocket; only the push is skipped.
+Chooses which events send a push to one phone (FR-16). Prefs are stored on the Bridge per push token, like devices, so muting on one phone doesn't silence another. A token with no saved prefs gets the defaults.
+
+- **Body:** `{ "pushToken": string, ...Partial<NotificationPrefs> }`. Every pref value must be a boolean, and the response is the full prefs for that token.
+- **Errors:** `bad_request` for a non-object body, a missing `pushToken`, an unknown key, or a non-boolean value.
+- **Removal:** the prefs are deleted together with the device (`DELETE /devices/:token`, or a `DeviceNotRegistered` answer from Expo).
+- **Muting:** a muted event still goes out on the WebSocket; only the push is skipped.
 ```ts
 interface NotificationPrefs { approval: boolean; done: boolean; failed: boolean } // all default true
 ```
@@ -142,7 +150,7 @@ type BridgeEvent =
 ```ts
 | { type: 'takeover'; enabled: boolean }
 ```
-The Bridge broadcasts this event whenever takeover changes, and replays it on connect while takeover is on. Frames keep streaming during takeover even though the status is `paused`.
+The Bridge broadcasts this event whenever takeover changes, including when `stop` or the idle timeout ends it. On connect it always replays the current state, on or off, and clients reset to `false` on every subscribe until this event arrives. Frames keep streaming during takeover even though the status is `paused`.
 
 ## Approval Rules (FR-15)
 The rules are stored per host on the Bridge, and the app edits them from that host's Approval Rules screen.
