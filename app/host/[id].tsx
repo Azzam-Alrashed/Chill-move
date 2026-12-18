@@ -1,16 +1,26 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
 import { startSession } from '../../src/api/bridge';
+import { getActiveSession } from '../../src/api/history';
+import { SessionSummary } from '../../src/types';
 import { s, colors } from '../../src/theme';
 
 export default function NewTask() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const host = useHost(id);
   const [prompt, setPrompt] = useState('');
+  const [running, setRunning] = useState<SessionSummary | null>(null);
 
+  // A session keeps running after you leave its screen; surface it so it isn't orphaned.
+  useFocusEffect(useCallback(() => {
+    if (!host) return;
+    let live = true;
+    getActiveSession(host).then(sess => { if (live) setRunning(sess); }).catch(() => {});
+    return () => { live = false; };
+  }, [host]));
 
   const start = async () => {
     if (!host || !prompt.trim()) return;
@@ -25,6 +35,18 @@ export default function NewTask() {
   return (
     <View style={s.screen}>
       <Text style={s.title}>{host?.name}</Text>
+      {running && host && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Resume watching: ${running.prompt}`}
+          style={[s.card, { borderWidth: 1, borderColor: running.status === 'awaiting_approval' ? colors.warn : colors.accent }]}
+          onPress={() => router.push(`/session/${running.id}?host=${host.id}`)}>
+          <Text style={[s.muted, { color: running.status === 'awaiting_approval' ? colors.warn : colors.accent, fontWeight: '600' }]}>
+            {running.status === 'awaiting_approval' ? '⚠︎ Waiting for your approval' : `● ${running.status.replace('_', ' ')}`} · Resume watching ›
+          </Text>
+          <Text style={s.text} numberOfLines={2}>{running.prompt}</Text>
+        </Pressable>
+      )}
       <TextInput style={[s.input, { minHeight: 120 }]} multiline placeholder="What should the agent do?" placeholderTextColor={colors.muted} value={prompt} onChangeText={setPrompt} />
       <Pressable style={s.button} onPress={start}><Text style={s.buttonText}>Start</Text></Pressable>
       <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/rules/${id}`)}>

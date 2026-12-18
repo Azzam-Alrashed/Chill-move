@@ -25,3 +25,13 @@ export async function getSession(host: Host, id: string): Promise<(SessionSummar
   if (!res.ok) throw new Error(`/sessions/${id} failed: ${res.status}`);
   return res.json();
 }
+
+/** The session currently running on the host, if any (GET /status → activeSessionId). */
+export async function getActiveSession(host: Host): Promise<SessionSummary | null> {
+  const res = await fetch(`${host.url}/status`, { headers: await auth(host) });
+  if (!res.ok) return null;
+  const { activeSessionId } = await res.json();
+  if (!activeSessionId) return null;
+  const sess = await getSession(host, activeSessionId);
+  return sess && { id: sess.id, prompt: sess.prompt, status: sess.status, createdAt: sess.createdAt, endedAt: sess.endedAt };
+}
