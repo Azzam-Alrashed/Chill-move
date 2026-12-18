@@ -86,16 +86,58 @@ export const control = (host: Host, id: string, action: 'pause' | 'resume' | 'st
 export const answerApproval = (host: Host, id: string, reqId: string, approve: boolean) =>
   post(host, `/sessions/${id}/approvals/${reqId}`, { approve });
 
-/** Live events with auto-reconnect (NFR-3). Returns a close fn. */
-export function subscribe(host: Host, id: string, onEvent: (e: BridgeEvent) => void) {
+/**
+ * State of the live connection (NFR-3):
+ * connecting = first attempt, live = socket open, reconnecting = lost and retrying with backoff,
+ * closed = the Bridge refused for good (bad token or unknown session); no further attempts.
+ */
+export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'closed';
+
+const backoffMs = (attempt: number) => Math.min(30000, 1000 * 2 ** attempt) * (0.75 + Math.random() * 0.5); // 1 s doubling to 30 s, ±25 %
+
+/** Live events with auto-reconnect and backoff (NFR-3). onState is optional. Returns a close fn. */
+export function subscribe(host: Host, id: string, onEvent: (e: BridgeEvent) => void, onState?: (s: ConnectionState) => void) {
   let ws: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  let attempt = 0;
   const connect = async () => {
     const token = await getToken(host.id);
-    ws = new WebSocket(`${host.url.replace(/^http/, 'ws')}/sessions/${id}/events?token=${encodeURIComponent(token ?? '')}`);
-    ws.onmessage = m => onEvent(JSON.parse(m.data));
-    ws.onclose = e => { if (!closed && e.code !== 4001 && e.code !== 4004) setTimeout(connect, 2000); };
+    if (closed) return; // closed while the token was being read: don't open a socket nobody will close
+    const sock = (ws = new WebSocket(`${host.url.replace(/^http/, 'ws')}/sessions/${id}/events?token=${encodeURIComponent(token ?? '')}`));
+    sock.onopen = () => { if (!closed) onState?.('live'); };
+    sock.onmessage = m => {
+      if (closed) return;
+      attempt = 0; // the Bridge is really talking to us again
+      try { onEvent(JSON.parse(m.data)); } catch { /* ignore a malformed message */ }
+    };
+    sock.onclose = e => {
+      if (closed || ws !== sock) return;
+      if (e.code === 4001 || e.code === 4004) return onState?.('closed');
+      onState?.('reconnecting');
+      timer = setTimeout(connect, backoffMs(attempt++));
+    };
   };
+  onState?.('connecting');
   connect();
-  return () => { closed = true; ws?.close(); };
+  return () => { closed = true; clearTimeout(timer); ws?.close(); };
+}
+
+/**
+ * Pairing URL rule (NFR-2): https anywhere; plain http only for this machine or a private LAN address.
+ * `insecure` means the caller must warn the user before pairing.
+ */
+export function checkBridgeUrl(input: string): { ok: true; url: string; insecure: boolean } | { ok: false; reason: string } {
+  const m = input.trim().match(/^(https?):\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(:\d{1,5})?\/?$/i);
+  if (!m) return { ok: false, reason: 'Enter a URL like https://host:port' };
+  const url = `${m[1].toLowerCase()}://${m[2]}${m[3] ?? ''}`;
+  if (m[1].toLowerCase() === 'https') return { ok: true, url, insecure: false };
+  const h = m[2].toLowerCase();
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)?.slice(1).map(Number);
+  const local = v4
+    ? v4.every(n => n <= 255) && (v4[0] === 127 || v4[0] === 10 || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168) || (v4[0] === 169 && v4[1] === 254))
+    : h.startsWith('[')
+      ? /^\[(::1|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/.test(h) // loopback, unique-local, link-local
+      : h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || !h.includes('.'); // single-label names only resolve on the LAN
+  return local ? { ok: true, url, insecure: true } : { ok: false, reason: 'Use https: plain http is only allowed for local network addresses.' };
 }

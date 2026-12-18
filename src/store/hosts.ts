@@ -16,6 +16,11 @@ export async function addHost(host: Host, token: string) {
   await SecureStore.setItemAsync(tokenKey(host.id), token);
 }
 
+export async function renameHost(id: string, name: string) {
+  const hosts = await listHosts();
+  await AsyncStorage.setItem(HOSTS_KEY, JSON.stringify(hosts.map(h => (h.id === id ? { ...h, name } : h))));
+}
+
 export async function removeHost(id: string) {
   const hosts = await listHosts();
   await AsyncStorage.setItem(HOSTS_KEY, JSON.stringify(hosts.filter(h => h.id !== id)));
