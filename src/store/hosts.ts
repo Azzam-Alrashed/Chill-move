@@ -12,7 +12,9 @@ export async function listHosts(): Promise<Host[]> {
 
 export async function addHost(host: Host, token: string) {
   const hosts = await listHosts();
-  await AsyncStorage.setItem(HOSTS_KEY, JSON.stringify([...hosts.filter(h => h.id !== host.id), host]));
+  // A host that is already paired (re-pairing) keeps its place in the list.
+  const next = hosts.some(h => h.id === host.id) ? hosts.map(h => (h.id === host.id ? host : h)) : [...hosts, host];
+  await AsyncStorage.setItem(HOSTS_KEY, JSON.stringify(next));
   await SecureStore.setItemAsync(tokenKey(host.id), token);
 }
 
