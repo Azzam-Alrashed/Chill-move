@@ -1,19 +1,21 @@
-import { Stack } from 'expo-router';
+import { Stack, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { handleNotificationTaps, getPushToken } from '../src/notifications';
-import { listHosts } from '../src/store/hosts';
-import { registerDevice } from '../src/api/bridge';
+import { AppState } from 'react-native';
+import { handleNotificationTaps, syncPushRegistration } from '../src/notifications';
+import { retryUnregisters } from '../src/api/bridge';
 
 export default function RootLayout() {
+  const navReady = !!useRootNavigationState()?.key;
+  // Taps navigate, so wait for the navigator.
+  useEffect(() => (navReady ? handleNotificationTaps() : undefined), [navReady]);
+
   useEffect(() => {
-    const off = handleNotificationTaps();
-    // Re-register on every launch: tokens can rotate.
-    getPushToken().then(async token => {
-      if (!token) return;
-      for (const h of await listHosts()) registerDevice(h, token).catch(() => {});
-    });
-    return off;
+    // Unregisters first, so a stale one can't race a fresh registration with the same host.
+    // Re-register on every launch (tokens can rotate) and on every return to the foreground (retries failures).
+    retryUnregisters().catch(() => {}).then(() => syncPushRegistration(true));
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') syncPushRegistration(); });
+    return () => sub.remove();
   }, []);
   return (
     <>

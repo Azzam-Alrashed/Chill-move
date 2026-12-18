@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import { ApprovalRules, BridgeEvent, Host, HostStatus } from '../types';
 import { getToken } from '../store/hosts';
 
@@ -22,11 +23,49 @@ export async function getStatus(host: Host): Promise<HostStatus> {
 }
 
 /** Register this phone for push (FR-12). hostId is echoed back in notification data. */
-export const registerDevice = (host: Host, pushToken: string) =>
-  post(host, '/devices', { pushToken, platform: Platform.OS, hostId: host.id });
+export async function registerDevice(host: Host, pushToken: string) {
+  await post(host, '/devices', { pushToken, platform: Platform.OS, hostId: host.id });
+  // Paired again: a queued unregister for this bridge must not undo the new registration.
+  const q = await loadPending();
+  const keep = q.filter(p => !(p.url === host.url && p.pushToken === pushToken));
+  if (keep.length !== q.length) await savePending(keep);
+}
 
+// Unregisters that could not reach the host wait here and are retried on launch.
+// Kept in secure storage because each entry holds the host's bearer token.
+interface PendingUnregister { url: string; auth: string; pushToken: string }
+const PENDING_KEY = 'pending_unregister';
+const loadPending = async (): Promise<PendingUnregister[]> => {
+  try { return JSON.parse((await SecureStore.getItemAsync(PENDING_KEY)) ?? '[]'); } catch { return []; }
+};
+const savePending = (q: PendingUnregister[]) =>
+  q.length ? SecureStore.setItemAsync(PENDING_KEY, JSON.stringify(q.slice(-10))) : SecureStore.deleteItemAsync(PENDING_KEY);
+
+async function deleteDevice(p: PendingUnregister) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000); // an offline host must not hang the caller
+  try {
+    const res = await fetch(`${p.url}/devices/${encodeURIComponent(p.pushToken)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${p.auth}` }, signal: ctl.signal });
+    // 401: the host revoked this pairing, so retrying can never succeed.
+    if (!res.ok && res.status !== 401) throw new Error(`/devices failed: ${res.status}`);
+  } finally { clearTimeout(timer); }
+}
+
+/** Stops pushes from this host. Call before removing the host; if it is unreachable the request is queued. */
 export async function unregisterDevice(host: Host, pushToken: string) {
-  await fetch(`${host.url}/devices/${encodeURIComponent(pushToken)}`, { method: 'DELETE', headers: await headers(host) });
+  const p = { url: host.url, auth: (await getToken(host.id)) ?? '', pushToken };
+  try { await deleteDevice(p); }
+  catch { await savePending([...(await loadPending()), p]); }
+}
+
+/** Retries queued unregisters; entries that still fail stay queued. */
+export async function retryUnregisters() {
+  const q = await loadPending();
+  if (!q.length) return;
+  const results = await Promise.all(q.map(p => deleteDevice(p).then(() => true, () => false)));
+  // Re-read: the queue may have changed while the requests were in flight.
+  const done = new Set(q.filter((_, i) => results[i]).map(p => `${p.url}|${p.pushToken}`));
+  await savePending((await loadPending()).filter(p => !done.has(`${p.url}|${p.pushToken}`)));
 }
 
 export async function getRules(host: Host): Promise<ApprovalRules> {

@@ -4,7 +4,7 @@ import { Link, router, useFocusEffect } from 'expo-router';
 import { Host, HostStatus } from '../src/types';
 import { listHosts, removeHost } from '../src/store/hosts';
 import { getStatus, unregisterDevice } from '../src/api/bridge';
-import { knownPushToken } from '../src/notifications';
+import { currentPushToken, syncPushRegistration } from '../src/notifications';
 import { s, colors } from '../src/theme';
 
 const dot: Record<HostStatus, string> = { online: colors.ok, busy: colors.warn, offline: colors.muted };
@@ -13,6 +13,7 @@ export default function Hosts() {
   const [hosts, setHosts] = useState<(Host & { status?: HostStatus })[]>([]);
 
   const load = useCallback(() => {
+    syncPushRegistration(); // retries hosts that were unreachable earlier
     listHosts().then(async hs => {
       setHosts(hs);
       setHosts(await Promise.all(hs.map(async h => ({ ...h, status: await getStatus(h) }))));
@@ -33,8 +34,8 @@ export default function Hosts() {
             onLongPress={() => Alert.alert('Remove host?', item.name, [
               { text: 'Cancel' },
               { text: 'Remove', style: 'destructive', onPress: async () => {
-                const pt = knownPushToken();
-                if (pt) await unregisterDevice(item, pt).catch(() => {}); // needs the host token, so before removeHost
+                const pt = await currentPushToken();
+                if (pt) await unregisterDevice(item, pt).catch(() => {}); // reads the host token, so before removeHost; queues itself if the host is unreachable
                 await removeHost(item.id);
                 load();
               } },

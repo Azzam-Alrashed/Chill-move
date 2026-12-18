@@ -3,8 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { addHost } from '../src/store/hosts';
-import { registerDevice } from '../src/api/bridge';
-import { getPushToken } from '../src/notifications';
+import { syncPushRegistration } from '../src/notifications';
 import { s, colors } from '../src/theme';
 
 // QR payload: {"name":"...","url":"https://...","token":"..."}
@@ -19,7 +18,7 @@ export default function Pair() {
     if (!u || !t) return;
     const host = { id: String(Date.now()), name: n || u, url: u.replace(/\/$/, '') };
     await addHost(host, t);
-    getPushToken().then(pt => pt && registerDevice(host, pt)).catch(() => {});
+    syncPushRegistration();
     router.back();
   };
 
