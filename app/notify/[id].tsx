@@ -3,7 +3,7 @@ import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
-import { getNotifyPrefs, setNotifyPrefs } from '../../src/api/notifyPrefs';
+import { getNotifyPrefs, NoPushTokenError, setNotifyPrefs } from '../../src/api/notifyPrefs';
 import { NotificationPrefs } from '../../src/types';
 import { pushAvailability } from '../../src/notifications';
 import { s, colors } from '../../src/theme';
@@ -13,6 +13,10 @@ const NO_PUSH = {
   denied: 'Notifications are turned off for Chill Move in this phone’s settings, so nothing will arrive whatever is chosen here.',
   unavailable: 'This phone couldn’t get a push token (push isn’t set up in this build, or the request failed), so nothing will arrive here.',
 };
+
+// Shown, switched off and disabled, when this phone has no push token and so has no settings on the Bridge.
+const NOTHING: NotificationPrefs = { approval: false, done: false, failed: false };
+const isNoToken = (e: unknown) => e instanceof NoPushTokenError || (e instanceof Error && e.name === 'NoPushTokenError');
 
 const ITEMS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
   { key: 'approval', label: 'Approval needed', hint: 'The agent is waiting for you to approve an action' },
@@ -27,8 +31,11 @@ export default function NotifySettings() {
   const [prefs, setLocal] = useState<NotificationPrefs>();
   const [error, setError] = useState<string>();
 
+  // Settings are kept per phone, keyed by its push token; without a token there is nothing to load or save.
+  const [noToken, setNoToken] = useState(false);
+
   useEffect(() => {
-    if (host) getNotifyPrefs(host).then(setLocal).catch(e => setError(`Couldn't load settings: ${e.message}`));
+    if (host) getNotifyPrefs(host).then(setLocal).catch(e => (isNoToken(e) ? setNoToken(true) : setError(`Couldn't load settings: ${e.message}`)));
   }, [host]);
 
   // The switches only matter if this phone can receive pushes at all.
@@ -41,7 +48,7 @@ export default function NotifySettings() {
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
   const toggle = (key: keyof NotificationPrefs, value: boolean) => {
-    if (!host || !prefs) return;
+    if (!host || !prefs || noToken) return;
     setLocal(p => p && { ...p, [key]: value }); // optimistic
     setError(undefined);
     waiting.current++;
@@ -52,30 +59,33 @@ export default function NotifySettings() {
       } catch (e) {
         waiting.current--;
         setLocal(p => p && { ...p, [key]: !value });
-        setError(`Couldn't save: ${e instanceof Error ? e.message : e}`);
+        if (isNoToken(e)) setNoToken(true); // e.g. permission was turned off while this screen was open
+        else setError(`Couldn't save: ${e instanceof Error ? e.message : e}`);
       }
     });
   };
 
   if (host === null) return <MissingHost />;
+  const why = push && push !== 'ok' ? push : noToken ? 'unavailable' : undefined;
+  const shown = noToken ? NOTHING : prefs;
 
   return (
     <View style={s.screen}>
       <Stack.Screen options={{ title: 'Notifications' }} />
       <Text style={[s.muted, { marginBottom: 12 }]}>Send a push from {host?.name ?? 'this host'} when:</Text>
-      {push && push !== 'ok' && <Text style={[s.muted, { color: colors.warn, marginBottom: 12 }]}>⚠︎ {NO_PUSH[push]}</Text>}
+      {why && <Text style={[s.muted, { color: colors.warn, marginBottom: 12 }]}>⚠︎ {NO_PUSH[why]}</Text>}
       {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>{error}</Text>}
-      {!prefs && !error && <ActivityIndicator color={colors.muted} />}
-      {prefs && ITEMS.map(it => (
-        <View key={it.key} style={[s.card, { flexDirection: 'row', alignItems: 'center' }]}>
+      {!shown && !error && <ActivityIndicator color={colors.muted} />}
+      {shown && ITEMS.map(it => (
+        <View key={it.key} style={[s.card, { flexDirection: 'row', alignItems: 'center' }, noToken && { opacity: 0.5 }]}>
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{it.label}</Text>
             <Text style={s.muted}>{it.hint}</Text>
           </View>
-          <Switch accessibilityLabel={it.label} value={prefs[it.key]} onValueChange={v => toggle(it.key, v)} trackColor={{ true: colors.ok }} />
+          <Switch accessibilityLabel={it.label} disabled={noToken} value={shown[it.key]} onValueChange={v => toggle(it.key, v)} trackColor={{ true: colors.ok }} />
         </View>
       ))}
-      {prefs && !prefs.approval && (
+      {!noToken && prefs && !prefs.approval && (
         <Text style={[s.muted, { color: colors.warn, marginTop: 4 }]}>
           With approval pushes off, a paused agent waits silently until you open the app.
         </Text>
