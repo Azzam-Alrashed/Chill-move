@@ -34,6 +34,8 @@ export default function Session() {
   const [msg, setMsg] = useState('');
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const [viewing, setViewing] = useState<AgentStep | null>(null);
+  const [dismissedId, setDismissedId] = useState<string>(); // approval hidden via Close, still pending
+  const [gone, setGone] = useState(false); // host answered 404 to an action: treat like a refused stream
   const [takeover, setTakeoverOn] = useState(false);
   const [typed, setTyped] = useState('');
   const [secure, setSecure] = useState(false); // mask the takeover type box (passwords, 2FA codes)
@@ -100,7 +102,7 @@ export default function Session() {
     </View>
   );
   // A refused stream (4001/4004) with a REST record is shown read-only, like an ended session.
-  const ended = status === 'done' || status === 'failed' || status === 'stopped' || conn === 'closed';
+  const ended = status === 'done' || status === 'failed' || status === 'stopped' || conn === 'closed' || gone;
   const connected = conn === 'live';
   const live = takeover && !ended;
   const canAct = live && connected;
@@ -127,7 +129,7 @@ export default function Session() {
       <Text style={s.buttonText}>{label}</Text>
     </Pressable>
   );
-  const connBanner = conn === 'closed' ? 'Live view unavailable on this host · showing the saved record'
+  const connBanner = conn === 'closed' || gone ? 'Live view unavailable on this host · showing the saved record'
     : !ended && !connected && active
     ? conn === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
     : null;
@@ -150,6 +152,7 @@ export default function Session() {
       </View>
       <View style={s.row}>
         <Text style={[s.muted, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
+        {!ended && approval && approval.id === dismissedId && btn('Review approval', () => setDismissedId(undefined), colors.warn)}
         {!ended && status !== 'awaiting_approval' && btn(live ? 'Hand back' : 'Take over', toggleTakeover, live ? colors.warn : colors.card, !connected)}
         {!ended && !live && (status === 'paused' ? btn('Resume', () => act(control(host, id, 'resume')), undefined, !connected) : btn('Pause', () => act(control(host, id, 'pause')), undefined, !connected))}
         {/* STOP stays enabled while disconnected: it's a REST call, independent of the stream (FR-14). */}
@@ -220,8 +223,16 @@ export default function Session() {
       />
       <StepScreenshot host={host} step={viewing} onClose={() => setViewing(null)} />
       <ApprovalSheet
-        request={ended ? null : approval} // never offer an approval on an ended session
+        request={ended || !approval || approval.id === dismissedId ? null : approval} // never on an ended session
         frame={frame}
+        connected={connected}
+        onClose={() => setDismissedId(approval?.id)}
+        onGone={() => {
+          // A 404 may mean just this request is gone (answered elsewhere) or the whole session is
+          // (host restarted). Ask the host which, and only then land on the saved-record state.
+          setApproval(null);
+          getSession(host, id).then(sess => { if (!sess) setGone(true); }).catch(() => {});
+        }}
         onStop={() => control(host, id, 'stop').then(() => setApproval(null))}
         onAnswer={async approve => {
           if (!approval) return;

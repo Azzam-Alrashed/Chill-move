@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
@@ -32,8 +32,9 @@ export default function NewTask() {
 
   if (host === null) return <MissingHost />;
 
+  // keyboardShouldPersistTaps: the first tap on Start must press it, not just dismiss the keyboard.
   return (
-    <View style={s.screen}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
       <Text style={s.title}>{host?.name}</Text>
       {running && host && (
         <Pressable
@@ -58,6 +59,6 @@ export default function NewTask() {
       <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/notify/${id}`)}>
         <Text style={s.buttonText}>Notifications</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }
