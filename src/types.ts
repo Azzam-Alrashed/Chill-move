@@ -25,7 +25,7 @@ export type BridgeEvent =
   | { type: 'step'; step: AgentStep }
   | { type: 'status'; status: SessionStatus }
   | { type: 'approval'; request: ApprovalRequest }
-  | { type: 'frame'; data: string } // base64 jpeg
+  | { type: 'frame'; data: string } // base64 image: JPEG per spec, PNG accepted (see src/frame.ts)
   | { type: 'takeover'; enabled: boolean }; // FR-13
 
 /** Which actions the agent must ask before doing (FR-15). */

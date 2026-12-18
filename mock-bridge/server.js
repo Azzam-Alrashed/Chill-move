@@ -1,4 +1,7 @@
-// Mock Bridge: implements docs/BRIDGE_API.md v0.1 with a fake agent.
+// Mock Bridge: implements docs/BRIDGE_API.md v0.1 with a fake agent. FOR LOCAL DEVELOPMENT ONLY.
+// Deliberately skips the spec's security requirements: no TLS (plain http/ws), the token is compared
+// with ===, not in constant time, and there is no rate limiting of failed attempts. Never expose it
+// beyond this machine or a trusted LAN.
 // Run: npm run mock   (PORT=8787 TOKEN=dev by default)
 const http = require('http');
 const fs = require('fs');
