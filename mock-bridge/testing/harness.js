@@ -185,7 +185,7 @@ async function startBridge({ token = 'test-token', env = {}, push = true } = {})
       env: {
         ...process.env,
         TICK_MS: '40',
-        FRAME_MS: '25',
+        FRAME_MS: '100', // frames are large (hundreds of KB each); 10 per second keeps test runs light
         ...(capture && { PUSH_URL: capture.url }),
         ...env,
         PORT: String(port),

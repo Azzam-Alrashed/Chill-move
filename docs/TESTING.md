@@ -28,4 +28,4 @@ Jest runs two projects (`jest.config.js`):
 - **Changed behaviour on purpose? Update the test in the same commit.** If you are not sure whether the test or the code is right, ask before changing the test.
 - **No sleeping.** App tests use jest fake timers. Bridge tests wait for events (`ev.waitFor(...)`) with a timeout.
 - **Query screens by what the user sees** (text, role, label). No snapshots and no test ids.
-- **Mock bridge speed.** The harness starts the mock with `TICK_MS=40` and `FRAME_MS=25`. Pass `env` to `startBridge` when a test needs it slower.
+- **Mock bridge speed.** The harness starts the mock with `TICK_MS=40` and `FRAME_MS=100`. Pass `env` to `startBridge` when a test needs it slower.
