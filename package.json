@@ -19,15 +19,29 @@
     "react-native-screens": "~4.31.0"
   },
   "devDependencies": {
+    "@react-native/jest-preset": "^0.88.2",
+    "@testing-library/react-native": "^14.1.1",
+    "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
+    "eslint": "^10.17.0",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "^30.5.2",
+    "jest-expo": "~58.0.17",
+    "jpeg-js": "^0.4.4",
+    "qrcode-terminal": "^0.12.0",
+    "typescript": "~6.0.3",
+    "ws": "^8.23.3"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "mock": "node mock-bridge/server.js"
+    "mock": "node mock-bridge/server.js",
+    "test": "jest --passWithNoTests",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "private": true
 }
