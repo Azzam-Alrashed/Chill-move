@@ -133,7 +133,7 @@ type BridgeEvent =
 ```
 
 ### Behavior
-- **On connect**, the Bridge sends the current `status`, the latest `frame`, and any pending `approval`. This lets the app resume after a reconnect (NFR-3).
+- **On connect**, the Bridge sends the current `status`, the latest `frame`, and any pending `approval`. It is not required to replay earlier steps. Clients fetch `GET /sessions/:id` on open and after every reconnect, then merge the steps by `id`. This lets the app resume after a reconnect (NFR-3).
 - **Frames**: at least 5 fps while running (NFR-1). The JPEG should be at most 1280px wide at about 60% quality.
 - **Close codes**: `4001` means unauthorized and `4004` means the session wasn't found. On those two codes the client does not reconnect; it does on any other close.
 - **Keepalive**: the Bridge sends a ping every 20 s.

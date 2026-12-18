@@ -1,17 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { listHosts } from '../../src/store/hosts';
+import { useHost } from '../../src/useHost';
+import { MissingHost } from '../../src/components/MissingHost';
 import { startSession } from '../../src/api/bridge';
-import { Host } from '../../src/types';
 import { s, colors } from '../../src/theme';
 
 export default function NewTask() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [host, setHost] = useState<Host>();
+  const host = useHost(id);
   const [prompt, setPrompt] = useState('');
 
-  useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === id))); }, [id]);
 
   const start = async () => {
     if (!host || !prompt.trim()) return;
@@ -20,6 +19,8 @@ export default function NewTask() {
       router.replace(`/session/${sid}?host=${host.id}`);
     } catch (e) { Alert.alert('Failed to start', String(e)); }
   };
+
+  if (host === null) return <MissingHost />;
 
   return (
     <View style={s.screen}>

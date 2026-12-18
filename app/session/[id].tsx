@@ -1,25 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { listHosts } from '../../src/store/hosts';
-import { answerApproval, control, sendMessage, subscribe } from '../../src/api/bridge';
-import { AgentStep, ApprovalRequest, Host, SessionStatus } from '../../src/types';
+import { useHost } from '../../src/useHost';
+import { MissingHost } from '../../src/components/MissingHost';
+import { getSession } from '../../src/api/history';
+import { answerApproval, ConnectionState, control, sendMessage, subscribe } from '../../src/api/bridge';
+import { AgentStep, ApprovalRequest, SessionStatus, TakeoverInput } from '../../src/types';
 import { s, colors } from '../../src/theme';
 import { ApprovalSheet } from '../../src/components/ApprovalSheet';
 import { StepScreenshot } from '../../src/components/StepScreenshot';
 import { frameUri } from '../../src/frame';
 import { TakeoverFrame } from '../../src/components/TakeoverFrame';
 import { sendInput, setTakeover } from '../../src/api/takeover';
-import { TakeoverInput } from '../../src/types';
 import { setOnScreenSession } from '../../src/notifications';
 
 // Which session screen currently owns notification silencing. Guarded so a stacked
 // screen's cleanup can't clear another screen's claim.
 let silencedBy: string | null = null;
 
+// AppState as an external store: always reads the current state, so a cold start from a
+// notification can't leave a stale value. 'inactive' (Control Center, Face ID) counts as foreground.
+const subscribeAppState = (cb: () => void) => { const sub = AppState.addEventListener('change', cb); return () => sub.remove(); };
+const isForeground = () => AppState.currentState !== 'background';
+
 export default function Session() {
   const { id, host: hostId } = useLocalSearchParams<{ id: string; host: string }>();
-  const [host, setHost] = useState<Host>();
+  const host = useHost(hostId);
   const [frame, setFrame] = useState<string>();
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [status, setStatus] = useState<SessionStatus>('running');
@@ -30,39 +36,70 @@ export default function Session() {
   const [typed, setTyped] = useState('');
   const [inputError, setInputError] = useState<string>();
 
-  const [active, setActive] = useState(AppState.currentState === 'active');
+  const active = useSyncExternalStore(subscribeAppState, isForeground);
+  const [conn, setConn] = useState<ConnectionState>('connecting');
+  // Did the host tell us anything about this session? null = it said the session doesn't exist.
+  const [known, setKnown] = useState<boolean | null>(false);
+  const heardWs = useRef(false); // live status wins over a slower REST snapshot
 
-  // Silence pushes for this session only while its screen is focused.
+  // Silence pushes for this session only while its screen is focused AND the stream is live;
+  // if the socket is down the user isn't seeing updates, so pushes must get through.
+  const isLive = conn === 'live';
   useFocusEffect(useCallback(() => {
+    if (!isLive) return;
     silencedBy = id;
     setOnScreenSession(id);
     return () => { if (silencedBy === id) { silencedBy = null; setOnScreenSession(null); } };
-  }, [id]));
+  }, [id, isLive]));
 
-  // NFR-5: drop the stream in the background; pushes cover that time. Reconnect on foreground
-  // (the bridge replays status, steps, frame and any pending approval on connect).
+  // NFR-5: `active` (above) drops the stream in the background; pushes cover that time.
+
+  // NFR-3: seed from GET /sessions/:id on open and on every (re)connect, so history and reconnects
+  // work on a bridge that doesn't replay steps over the WebSocket.
   useEffect(() => {
-    const sub = AppState.addEventListener('change', st => setActive(st === 'active'));
-    return () => sub.remove();
-  }, []);
-  useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === hostId))); }, [hostId]);
+    if (!host) return;
+    let live = true;
+    getSession(host, id).then(sess => {
+      if (!live) return;
+      if (!sess) return setKnown(k => (k ? k : null));
+      setKnown(true);
+      if (!heardWs.current) setStatus(sess.status);
+      setSteps(p => [...p, ...sess.steps.filter(st => !p.some(x => x.id === st.id))].sort((a, b) => b.at - a.at));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [host, id, isLive]);
 
   useEffect(() => {
     if (!host || !active) return;
     return subscribe(host, id, e => {
+      setKnown(true);
+      if (e.type === 'status') heardWs.current = true;
       if (e.type === 'frame') setFrame(e.data);
-      else if (e.type === 'step') setSteps(p => (p.some(x => x.id === e.step.id) ? p : [e.step, ...p]));
+      else if (e.type === 'step') setSteps(p => (p.some(x => x.id === e.step.id) ? p : [e.step, ...p].sort((a, b) => b.at - a.at)));
       else if (e.type === 'status') {
         setStatus(e.status);
         if (e.status !== 'awaiting_approval') setApproval(null); // answered elsewhere or session ended
-      } else if (e.type === 'approval') setApproval(e.request);
+      } else if (e.type === 'approval') { setViewing(null); setApproval(e.request); } // iOS can't stack the two modals
       else if (e.type === 'takeover') setTakeoverOn(e.enabled);
-    });
+    }, setConn);
   }, [host, id, active]);
 
+  if (host === null) return <MissingHost />;
   if (!host) return <View style={s.screen} />;
-  const ended = status === 'done' || status === 'failed' || status === 'stopped';
+  if (known === null || (conn === 'closed' && !known)) return (
+    <View style={[s.screen, { justifyContent: 'center' }]}>
+      <Text style={[s.title, { textAlign: 'center' }]}>Session unavailable on this host</Text>
+      <Text style={[s.muted, { textAlign: 'center' }]}>{host.name} no longer has this session. It may have been cleared or the host restarted.</Text>
+    </View>
+  );
+  // A refused stream (4001/4004) with a REST record is shown read-only, like an ended session.
+  const ended = status === 'done' || status === 'failed' || status === 'stopped' || conn === 'closed';
+  const connected = conn === 'live';
   const live = takeover && !ended;
+  const canAct = live && connected;
+
+  const fail = (e: unknown) => setInputError(e instanceof Error ? e.message : String(e));
+  const act = (p: Promise<unknown>) => { setInputError(undefined); return p.catch(fail); };
 
   const toggleTakeover = async () => {
     setInputError(undefined);
@@ -73,26 +110,40 @@ export default function Session() {
     setInputError(undefined);
     sendInput(host, id, i).catch(e => setInputError(e instanceof Error ? e.message : String(e)));
   };
-  const btn = (label: string, onPress: () => void, color = colors.card) => (
-    <Pressable style={[s.smallButton, { backgroundColor: color }]} onPress={onPress}><Text style={s.buttonText}>{label}</Text></Pressable>
+  const btn = (label: string, onPress: () => void, color = colors.card, disabled = false) => (
+    <Pressable disabled={disabled} style={[s.smallButton, { backgroundColor: color }, disabled && { opacity: 0.4 }]} onPress={onPress}>
+      <Text style={s.buttonText}>{label}</Text>
+    </Pressable>
   );
+  const connBanner = conn === 'closed' ? 'Live view unavailable on this host · showing the saved record'
+    : !ended && !connected && active
+    ? conn === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
+    : null;
 
   return (
     <View style={s.screen}>
+      {connBanner && (
+        <View accessibilityLiveRegion="polite" style={{ backgroundColor: conn === 'closed' ? colors.danger : colors.card, borderRadius: 8, padding: 8, marginBottom: 8 }}>
+          <Text style={[s.muted, { color: '#fff', textAlign: 'center' }]}>{connBanner}</Text>
+        </View>
+      )}
       <View style={s.frame}>
-        {frame ? <TakeoverFrame uri={frameUri(frame)} enabled={live} onTap={(x, y) => input({ kind: 'click', x, y })} />
-               : <Text style={s.muted}>Waiting for screen…</Text>}
+        {frame ? <TakeoverFrame uri={frameUri(frame)} enabled={canAct} onTap={(x, y) => input({ kind: 'click', x, y })} />
+               : <Text style={s.muted}>{ended ? 'Session ended · no live screen' : 'Waiting for screen…'}</Text>}
       </View>
       <View style={s.row}>
         <Text style={[s.muted, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
-        {!ended && status !== 'awaiting_approval' && btn(live ? 'Hand back' : 'Take over', toggleTakeover, live ? colors.warn : colors.card)}
-        {!ended && !live && (status === 'paused' ? btn('Resume', () => control(host, id, 'resume')) : btn('Pause', () => control(host, id, 'pause')))}
-        {!ended && btn('STOP', () => control(host, id, 'stop').then(() => setTakeoverOn(false)), colors.danger)}
+        {!ended && status !== 'awaiting_approval' && btn(live ? 'Hand back' : 'Take over', toggleTakeover, live ? colors.warn : colors.card, !connected)}
+        {!ended && !live && (status === 'paused' ? btn('Resume', () => act(control(host, id, 'resume')), undefined, !connected) : btn('Pause', () => act(control(host, id, 'pause')), undefined, !connected))}
+        {/* STOP stays enabled while disconnected: it's a REST call, independent of the stream (FR-14). */}
+        {!ended && btn('STOP', () => act(control(host, id, 'stop').then(() => setTakeoverOn(false))), colors.danger)}
       </View>
       {inputError && <Text style={{ color: colors.danger, fontSize: 13, marginBottom: 6 }}>{inputError}</Text>}
       {live && (
         <View style={{ marginBottom: 8 }}>
-          <Text style={[s.muted, { color: colors.warn, marginBottom: 6 }]}>You're in control: tap the screen to click.</Text>
+          <Text style={[s.muted, { color: colors.warn, marginBottom: 6 }]}>
+            {connected ? "You're in control: tap the screen to click." : 'Input paused until the connection is back.'}
+          </Text>
           <View style={[s.row, { marginVertical: 0 }]}>
             <TextInput
               style={[s.input, { flex: 1, marginBottom: 0 }]}
@@ -100,15 +151,16 @@ export default function Session() {
               placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
+              editable={canAct}
               value={typed}
               onChangeText={setTyped}
               onSubmitEditing={() => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }}
             />
-            {btn('Type', () => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } })}
+            {btn('Type', () => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }, undefined, !canAct)}
           </View>
           <View style={[s.row, { justifyContent: 'flex-start', marginVertical: 6 }]}>
             {['Enter', 'Tab', 'Escape', 'Backspace'].map(k => (
-              <Pressable key={k} style={[s.smallButton, { backgroundColor: colors.card, marginLeft: 0, marginRight: 8, paddingHorizontal: 12 }]} onPress={() => input({ kind: 'key', key: k })}>
+              <Pressable key={k} disabled={!canAct} style={[s.smallButton, { backgroundColor: colors.card, marginLeft: 0, marginRight: 8, paddingHorizontal: 12 }, !canAct && { opacity: 0.4 }]} onPress={() => input({ kind: 'key', key: k })}>
                 <Text style={s.buttonText}>{k === 'Backspace' ? '⌫' : k === 'Escape' ? 'Esc' : k}</Text>
               </Pressable>
             ))}
@@ -117,6 +169,11 @@ export default function Session() {
       )}
       <FlatList
         style={{ flex: 1 }}
+        ListEmptyComponent={
+          <Text style={[s.muted, { textAlign: 'center', marginTop: 16 }]}>
+            {ended ? 'Ended session · no live data. The host kept no steps for it.' : known ? 'No steps yet.' : 'Loading session…'}
+          </Text>
+        }
         data={steps}
         keyExtractor={st => st.id}
         renderItem={({ item }) => (
@@ -144,7 +201,7 @@ export default function Session() {
       {!ended && !live && (
         <View style={s.row}>
           <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} />
-          {btn('Send', () => { if (msg.trim()) { sendMessage(host, id, msg.trim()); setMsg(''); } })}
+          {btn('Send', () => { const text = msg.trim(); if (text) act(sendMessage(host, id, text).then(() => setMsg(m => (m.trim() === text ? '' : m)))); })}
         </View>
       )}
     </View>

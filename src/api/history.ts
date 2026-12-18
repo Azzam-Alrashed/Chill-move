@@ -1,6 +1,6 @@
 // Session history (FR-7) and step screenshots (FR-10).
 // Kept apart from bridge.ts so it can evolve independently.
-import { Host, SessionSummary } from '../types';
+import { AgentStep, Host, SessionSummary } from '../types';
 import { getToken } from '../store/hosts';
 
 const auth = async (host: Host) => ({ Authorization: `Bearer ${await getToken(host.id)}` });
@@ -16,4 +16,12 @@ export async function listSessions(host: Host, opts: { limit?: number; before?: 
 /** Image source for a step's screenshot; screenshotUrl is relative to the host base URL. */
 export async function screenshotSource(host: Host, screenshotUrl: string) {
   return { uri: `${host.url}${screenshotUrl}`, headers: await auth(host) };
+}
+
+/** One session with its steps (oldest first). null when the host no longer has it (404). */
+export async function getSession(host: Host, id: string): Promise<(SessionSummary & { steps: AgentStep[] }) | null> {
+  const res = await fetch(`${host.url}/sessions/${id}`, { headers: await auth(host) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`/sessions/${id} failed: ${res.status}`);
+  return res.json();
 }

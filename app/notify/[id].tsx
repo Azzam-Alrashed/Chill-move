@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Switch, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { listHosts } from '../../src/store/hosts';
+import { useHost } from '../../src/useHost';
+import { MissingHost } from '../../src/components/MissingHost';
 import { getNotifyPrefs, setNotifyPrefs } from '../../src/api/notifyPrefs';
-import { Host, NotificationPrefs } from '../../src/types';
+import { NotificationPrefs } from '../../src/types';
 import { s, colors } from '../../src/theme';
 
 const ITEMS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
@@ -15,11 +16,10 @@ const ITEMS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
 /** Per-host notification settings (FR-16). Stored on the host's Bridge. */
 export default function NotifySettings() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [host, setHost] = useState<Host>();
+  const host = useHost(id);
   const [prefs, setLocal] = useState<NotificationPrefs>();
   const [error, setError] = useState<string>();
 
-  useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === id))); }, [id]);
   useEffect(() => {
     if (host) getNotifyPrefs(host).then(setLocal).catch(e => setError(`Couldn't load settings: ${e.message}`));
   }, [host]);
@@ -32,6 +32,8 @@ export default function NotifySettings() {
     try { setLocal(await setNotifyPrefs(host, { [key]: value })); }
     catch (e) { setLocal(prev); setError(`Couldn't save: ${e instanceof Error ? e.message : e}`); }
   };
+
+  if (host === null) return <MissingHost />;
 
   return (
     <View style={s.screen}>
