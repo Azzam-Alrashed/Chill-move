@@ -23,7 +23,7 @@
 - [ ] Voice input for prompts (FR-4)
 
 ## Phase 4: Polish & Release
-- [ ] Notification settings (FR-16)
+- [x] Notification settings (FR-16)
 - [ ] Performance tuning: stream at 5 fps or more, steps in under 1 s (NFR-1)
 - [ ] Security review: token storage, TLS (NFR-2)
 - [ ] EAS builds → TestFlight and Play internal testing

@@ -13,9 +13,14 @@ const sessions = new Map(); // id -> session
 let activeId = null;
 const devices = new Map(); // pushToken -> { platform, hostId }
 
-// FR-12: push via Expo push service. Skipped (logged) when no devices are registered.
-async function push(s, title, body) {
+// FR-16: which events push. Stored per host (this Bridge).
+const NOTIFY_KEYS = ['approval', 'done', 'failed'];
+let notifyPrefs = { approval: true, done: true, failed: true };
+
+// FR-12: push via Expo push service. Skipped when no devices are registered or the event is muted (FR-16).
+async function push(s, event, title, body) {
   if (!devices.size) return;
+  if (!notifyPrefs[event]) return console.log('push muted', event);
   const tokens = [...devices.keys()];
   const messages = [...devices].map(([to, d]) => ({ to, title, body, sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
   try {
@@ -55,8 +60,8 @@ const setStatus = (s, status) => {
   s.status = status;
   if (['done', 'failed', 'stopped'].includes(status)) { s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
   broadcast(s, { type: 'status', status });
-  if (status === 'done') push(s, 'Task complete ✅', s.prompt);
-  if (status === 'failed') push(s, 'Task failed ❌', s.prompt);
+  if (status === 'done') push(s, 'done', 'Task complete ✅', s.prompt);
+  if (status === 'failed') push(s, 'failed', 'Task failed ❌', s.prompt);
 };
 
 function tick(s) {
@@ -67,7 +72,7 @@ function tick(s) {
   if (needsApproval(action, category) && !s.approvedAt?.[s.cursor]) {
     s.pending = { id: `a_${s.cursor}`, description: summary, cursor: s.cursor };
     setStatus(s, 'awaiting_approval');
-    push(s, 'Approval needed ⚠️', summary);
+    push(s, 'approval', 'Approval needed ⚠️', summary);
     return broadcast(s, { type: 'approval', request: { id: s.pending.id, description: s.pending.description } });
   }
   const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary, ...(action && { action }), screenshotUrl: `/sessions/${s.id}/steps/st_${s.steps.length + 1}/screenshot` };
@@ -105,6 +110,17 @@ const server = http.createServer(async (req, res) => {
     devices.delete(token);
     return send(res, 204);
   }
+  if (url.pathname === '/notifications') {
+    if (req.method === 'GET') return send(res, 200, notifyPrefs);
+    if (req.method === 'PUT') {
+      const b = await readBody(req);
+      if (!b || Object.entries(b).some(([k, v]) => !NOTIFY_KEYS.includes(k) || typeof v !== 'boolean'))
+        return err(res, 400, 'bad_request', `notifications must be booleans for: ${NOTIFY_KEYS.join(', ')}`);
+      notifyPrefs = { ...notifyPrefs, ...b };
+      return send(res, 200, notifyPrefs);
+    }
+  }
+
   if (url.pathname === '/rules') {
     if (req.method === 'GET') return send(res, 200, rules);
     if (req.method === 'PUT') {

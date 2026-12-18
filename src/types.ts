@@ -51,3 +51,10 @@ export type TakeoverInput =
   | { kind: 'click'; x: number; y: number }
   | { kind: 'type'; text: string }
   | { kind: 'key'; key: string };
+
+/** Which events push to this phone, per host (FR-16). */
+export interface NotificationPrefs {
+  approval: boolean;
+  done: boolean;
+  failed: boolean;
+}

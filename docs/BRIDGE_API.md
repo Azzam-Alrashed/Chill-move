@@ -102,6 +102,13 @@ The Bridge sends pushes through the Expo push API (`https://exp.host/--/api/v2/p
 
 Every push carries `data: { sessionId, hostId }`, and tapping it opens that session in the app. The Bridge drops a token when Expo answers `DeviceNotRegistered`.
 
+### `GET /notifications` → `200 NotificationPrefs`
+### `PUT /notifications`
+Chooses which events send a push (FR-16). The settings are stored per host, on the Bridge. A PUT takes a partial update, every value must be a boolean, and it returns the full prefs. Any unknown key or non-boolean value is rejected with `bad_request`. A muted event still goes out on the WebSocket; only the push is skipped.
+```ts
+interface NotificationPrefs { approval: boolean; done: boolean; failed: boolean } // all default true
+```
+
 ## WebSocket
 `wss://<host>/sessions/:id/events?token=<token>`
 
