@@ -7,19 +7,48 @@ async function headers(host: Host) {
   return { Authorization: `Bearer ${await getToken(host.id)}`, 'Content-Type': 'application/json' };
 }
 
+/**
+ * A refusal from the Bridge. `code` is the spec's error code (unauthorized, not_found, busy, invalid_state,
+ * bad_request) when the Bridge sent one, so callers can tell a busy host from an invalid action (both are 409).
+ * `message` is the Bridge's own message, falling back to "<path> failed: <status>".
+ */
+export class BridgeError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+    this.name = 'BridgeError';
+  }
+}
+
+/** Builds the error for a non-OK response by reading the spec's `{ error: { code, message } }` body. */
+export async function bridgeError(res: Response, path: string): Promise<BridgeError> {
+  const e = await res.json().then(j => j?.error, () => undefined);
+  const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  return new BridgeError(text(e?.message) ?? `${path} failed: ${res.status}`, res.status, text(e?.code));
+}
+
 async function post(host: Host, path: string, body?: unknown) {
   const res = await fetch(`${host.url}${path}`, { method: 'POST', headers: await headers(host), body: JSON.stringify(body ?? {}) });
-  if (!res.ok) throw new Error(`${path} failed: ${res.status}`);
+  if (!res.ok) throw await bridgeError(res, path);
   return res.json().catch(() => ({}));
 }
 
-export async function getStatus(host: Host): Promise<HostStatus> {
+/** What the hosts list shows: the Bridge's status, 'offline' if it can't be reached, 'unauthorized' if it rejects this phone's token. */
+export type HostState = HostStatus | 'unauthorized';
+
+export async function getHostState(host: Host): Promise<HostState> {
   try {
     const res = await fetch(`${host.url}/status`, { headers: await headers(host) });
+    if (res.status === 401) return 'unauthorized';
     return res.ok ? (await res.json()).status : 'offline';
   } catch {
     return 'offline';
   }
+}
+
+/** As getHostState, with a rejected token reported as 'offline'. */
+export async function getStatus(host: Host): Promise<HostStatus> {
+  const st = await getHostState(host);
+  return st === 'unauthorized' ? 'offline' : st;
 }
 
 /** Register this phone for push (FR-12). hostId is echoed back in notification data. */
@@ -70,13 +99,13 @@ export async function retryUnregisters() {
 
 export async function getRules(host: Host): Promise<ApprovalRules> {
   const res = await fetch(`${host.url}/rules`, { headers: await headers(host) });
-  if (!res.ok) throw new Error(`/rules failed: ${res.status}`);
+  if (!res.ok) throw await bridgeError(res, '/rules');
   return res.json();
 }
 
 export async function setRules(host: Host, rules: Partial<ApprovalRules>): Promise<ApprovalRules> {
   const res = await fetch(`${host.url}/rules`, { method: 'PUT', headers: await headers(host), body: JSON.stringify(rules) });
-  if (!res.ok) throw new Error(`/rules failed: ${res.status}`);
+  if (!res.ok) throw await bridgeError(res, '/rules');
   return res.json();
 }
 
@@ -93,34 +122,62 @@ export const answerApproval = (host: Host, id: string, reqId: string, approve: b
  */
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'closed';
 
+// Pings are invisible to JS, so the only sign of life is a message. The spec promises frames at 5 fps or more
+// while the session runs (and the Bridge keeps sending them during takeover), so that much silence means the
+// socket is dead even though it still looks open.
+const SILENCE_MS = 10000;
+
 const backoffMs = (attempt: number) => Math.min(30000, 1000 * 2 ** attempt) * (0.75 + Math.random() * 0.5); // 1 s doubling to 30 s, ±25 %
 
 /** Live events with auto-reconnect and backoff (NFR-3). onState is optional. Returns a close fn. */
 export function subscribe(host: Host, id: string, onEvent: (e: BridgeEvent) => void, onState?: (s: ConnectionState) => void) {
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let attempt = 0;
+  let running = false;
+  let takeover = false;
+  const retry = () => {
+    onState?.('reconnecting');
+    timer = setTimeout(connect, backoffMs(attempt++));
+  };
+  // Restart the silence timer. `always` covers the moment after opening, when the Bridge owes us a snapshot.
+  const watch = (sock: WebSocket, always = false) => {
+    clearTimeout(watchdog);
+    if (!always && !running && !takeover) return; // paused, waiting or ended: the Bridge may rightly be quiet
+    watchdog = setTimeout(() => {
+      if (closed || ws !== sock) return;
+      ws = null; // disown it, so its late close event is ignored
+      sock.close();
+      retry();
+    }, SILENCE_MS);
+  };
   const connect = async () => {
     const token = await getToken(host.id);
     if (closed) return; // closed while the token was being read: don't open a socket nobody will close
     const sock = (ws = new WebSocket(`${host.url.replace(/^http/, 'ws')}/sessions/${id}/events?token=${encodeURIComponent(token ?? '')}`));
-    sock.onopen = () => { if (!closed) onState?.('live'); };
+    sock.onopen = () => { if (closed || ws !== sock) return; onState?.('live'); watch(sock, true); };
     sock.onmessage = m => {
-      if (closed) return;
+      if (closed || ws !== sock) return;
       attempt = 0; // the Bridge is really talking to us again
-      try { onEvent(JSON.parse(m.data)); } catch { /* ignore a malformed message */ }
+      let e: BridgeEvent | undefined;
+      try { e = JSON.parse(m.data); } catch { /* ignore a malformed message */ }
+      if (e?.type === 'status') running = e.status === 'running';
+      else if (e?.type === 'takeover') takeover = e.enabled;
+      watch(sock);
+      if (e) onEvent(e);
     };
     sock.onclose = e => {
       if (closed || ws !== sock) return;
+      clearTimeout(watchdog);
       if (e.code === 4001 || e.code === 4004) return onState?.('closed');
-      onState?.('reconnecting');
-      timer = setTimeout(connect, backoffMs(attempt++));
+      retry();
     };
   };
   onState?.('connecting');
   connect();
-  return () => { closed = true; clearTimeout(timer); ws?.close(); };
+  return () => { closed = true; clearTimeout(timer); clearTimeout(watchdog); ws?.close(); };
 }
 
 /**

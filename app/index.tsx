@@ -1,22 +1,23 @@
 import { useCallback, useState } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { Link, router, useFocusEffect } from 'expo-router';
-import { Host, HostStatus } from '../src/types';
+import { Host } from '../src/types';
 import { listHosts, removeHost, renameHost } from '../src/store/hosts';
-import { getStatus, unregisterDevice } from '../src/api/bridge';
+import { getHostState, HostState, unregisterDevice } from '../src/api/bridge';
 import { currentPushToken, syncPushRegistration } from '../src/notifications';
 import { s, colors } from '../src/theme';
 
-const dot: Record<HostStatus, string> = { online: colors.ok, busy: colors.warn, offline: colors.muted };
+const dot: Record<HostState, string> = { online: colors.ok, busy: colors.warn, offline: colors.muted, unauthorized: colors.danger };
+const label: Record<HostState, string> = { online: 'online', busy: 'busy', offline: 'offline', unauthorized: 'Re-pair needed' };
 
 export default function Hosts() {
-  const [hosts, setHosts] = useState<(Host & { status?: HostStatus })[]>([]);
+  const [hosts, setHosts] = useState<(Host & { status?: HostState })[]>([]);
 
   const load = useCallback(() => {
     syncPushRegistration(); // retries hosts that were unreachable earlier
     listHosts().then(async hs => {
       setHosts(hs);
-      setHosts(await Promise.all(hs.map(async h => ({ ...h, status: await getStatus(h) }))));
+      setHosts(await Promise.all(hs.map(async h => ({ ...h, status: await getHostState(h) }))));
     });
   }, []);
   useFocusEffect(load);
@@ -51,7 +52,7 @@ export default function Hosts() {
               } },
             ])}>
             <Text style={s.title}><Text style={{ color: dot[item.status ?? 'offline'] }}>● </Text>{item.name}</Text>
-            <Text style={s.muted}>{item.url} · {item.status ?? '…'}</Text>
+            <Text style={s.muted}>{item.url} · <Text style={item.status === 'unauthorized' && { color: colors.danger }}>{item.status ? label[item.status] : '…'}</Text></Text>
           </Pressable>
         )}
       />

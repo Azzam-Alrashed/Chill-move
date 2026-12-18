@@ -2,6 +2,7 @@
 // Kept apart from bridge.ts so it can evolve independently.
 import { AgentStep, Host, SessionSummary } from '../types';
 import { getToken } from '../store/hosts';
+import { bridgeError } from './bridge';
 
 const auth = async (host: Host) => ({ Authorization: `Bearer ${await getToken(host.id)}` });
 
@@ -9,7 +10,7 @@ const auth = async (host: Host) => ({ Authorization: `Bearer ${await getToken(ho
 export async function listSessions(host: Host, opts: { limit?: number; before?: number } = {}): Promise<SessionSummary[]> {
   const q = new URLSearchParams({ limit: String(opts.limit ?? 20), ...(opts.before ? { before: String(opts.before) } : {}) });
   const res = await fetch(`${host.url}/sessions?${q}`, { headers: await auth(host) });
-  if (!res.ok) throw new Error(`/sessions failed: ${res.status}`);
+  if (!res.ok) throw await bridgeError(res, '/sessions');
   return (await res.json()).sessions;
 }
 
@@ -22,7 +23,7 @@ export async function screenshotSource(host: Host, screenshotUrl: string) {
 export async function getSession(host: Host, id: string): Promise<(SessionSummary & { steps: AgentStep[] }) | null> {
   const res = await fetch(`${host.url}/sessions/${id}`, { headers: await auth(host) });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`/sessions/${id} failed: ${res.status}`);
+  if (!res.ok) throw await bridgeError(res, `/sessions/${id}`);
   return res.json();
 }
 
