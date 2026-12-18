@@ -18,7 +18,7 @@
 - [ ] Reconnect and session resume hardening (NFR-3)
 
 ## Phase 3: Takeover & History
-- [ ] Manual takeover: tap-to-click and keyboard (FR-13)
+- [x] Manual takeover: tap-to-click and keyboard (FR-13)
 - [x] Session history and step screenshots (FR-7, FR-10)
 - [ ] Voice input for prompts (FR-4)
 

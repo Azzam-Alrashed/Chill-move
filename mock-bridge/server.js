@@ -78,10 +78,10 @@ function tick(s) {
 
 function startSession(prompt) {
   const id = `s_${Date.now().toString(36)}`;
-  const s = { id, prompt, status: 'running', createdAt: Date.now(), endedAt: null, steps: [], cursor: 0, clients: new Set(), pending: null, approvedAt: {} };
+  const s = { id, prompt, status: 'running', createdAt: Date.now(), endedAt: null, steps: [], cursor: 0, clients: new Set(), pending: null, approvedAt: {}, takeover: false };
   s.steps.push({ id: 'st_0', at: Date.now(), summary: `Received task: ${prompt}` });
   s.timer = setInterval(() => tick(s), 1500);
-  s.frames = setInterval(() => s.status === 'running' && broadcast(s, { type: 'frame', data: FRAME }), 200); // 5 fps
+  s.frames = setInterval(() => (s.status === 'running' || s.takeover) && broadcast(s, { type: 'frame', data: FRAME }), 200); // 5 fps
   sessions.set(id, s);
   activeId = id;
   return s;
@@ -155,7 +155,36 @@ const server = http.createServer(async (req, res) => {
       s.steps.push(step); broadcast(s, { type: 'step', step });
       return send(res, 204);
     }
+    // FR-13: manual takeover. While on, the agent is paused and the user drives input.
+    if (req.method === 'POST' && p[2] === 'takeover') {
+      const b = await readBody(req);
+      if (typeof b?.enabled !== 'boolean') return err(res, 400, 'bad_request', 'enabled must be boolean');
+      if (ended) return err(res, 409, 'invalid_state', 'Session ended');
+      if (b.enabled && s.status === 'awaiting_approval') return err(res, 409, 'invalid_state', 'Answer the pending approval first');
+      if (s.takeover !== b.enabled) {
+        s.takeover = b.enabled;
+        broadcast(s, { type: 'takeover', enabled: s.takeover });
+        const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary: b.enabled ? 'User took over' : 'User handed control back' };
+        s.steps.push(step); broadcast(s, { type: 'step', step });
+        setStatus(s, b.enabled ? 'paused' : 'running');
+      }
+      return send(res, 200, { status: s.status, takeover: s.takeover });
+    }
+    if (req.method === 'POST' && p[2] === 'input') {
+      if (!s.takeover) return err(res, 409, 'invalid_state', 'Take over first');
+      const b = await readBody(req);
+      let action;
+      if (b?.kind === 'click' && [b.x, b.y].every(v => typeof v === 'number' && v >= 0 && v <= 1)) action = `click(${b.x.toFixed(3)}, ${b.y.toFixed(3)})`;
+      else if (b?.kind === 'type' && typeof b.text === 'string' && b.text) action = `type(${JSON.stringify(b.text)})`;
+      else if (b?.kind === 'key' && typeof b.key === 'string' && b.key) action = `key(${JSON.stringify(b.key)})`;
+      else return err(res, 400, 'bad_request', 'Expected {kind:"click",x,y in 0..1} | {kind:"type",text} | {kind:"key",key}');
+      const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary: 'User input', action, screenshotUrl: `/sessions/${s.id}/steps/st_${s.steps.length + 1}/screenshot` };
+      s.steps.push(step); broadcast(s, { type: 'step', step });
+      return send(res, 204);
+    }
     if (req.method === 'POST' && ['pause', 'resume', 'stop'].includes(p[2])) {
+      if (p[2] === 'resume' && s.takeover) return err(res, 409, 'invalid_state', 'End takeover to resume');
+      if (p[2] === 'stop') s.takeover = false;
       if (ended) return err(res, 409, 'invalid_state', 'Session ended');
       if (p[2] === 'stop') setStatus(s, 'stopped');
       else if (p[2] === 'pause') { if (s.status !== 'running') return err(res, 409, 'invalid_state', 'Not running'); setStatus(s, 'paused'); }
@@ -188,6 +217,7 @@ server.on('upgrade', (req, socket, head) => {
     ws.send(JSON.stringify({ type: 'status', status: s.status }));
     s.steps.forEach(step => ws.send(JSON.stringify({ type: 'step', step })));
     ws.send(JSON.stringify({ type: 'frame', data: FRAME }));
+    if (s.takeover) ws.send(JSON.stringify({ type: 'takeover', enabled: true }));
     if (s.pending) ws.send(JSON.stringify({ type: 'approval', request: { id: s.pending.id, description: s.pending.description } }));
     const ping = setInterval(() => ws.ping(), 20000);
     ws.on('close', () => clearInterval(ping));

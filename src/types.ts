@@ -25,7 +25,8 @@ export type BridgeEvent =
   | { type: 'step'; step: AgentStep }
   | { type: 'status'; status: SessionStatus }
   | { type: 'approval'; request: ApprovalRequest }
-  | { type: 'frame'; data: string }; // base64 jpeg
+  | { type: 'frame'; data: string } // base64 jpeg
+  | { type: 'takeover'; enabled: boolean }; // FR-13
 
 /** Which actions the agent must ask before doing (FR-15). */
 export interface ApprovalRules {
@@ -44,3 +45,9 @@ export interface SessionSummary {
   createdAt: number;
   endedAt: number | null;
 }
+
+/** Manual input while taken over (FR-13). x/y are 0–1, relative to the frame image. */
+export type TakeoverInput =
+  | { kind: 'click'; x: number; y: number }
+  | { kind: 'type'; text: string }
+  | { kind: 'key'; key: string };

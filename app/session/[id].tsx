@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { listHosts } from '../../src/store/hosts';
 import { answerApproval, control, sendMessage, subscribe } from '../../src/api/bridge';
@@ -8,6 +8,9 @@ import { s, colors } from '../../src/theme';
 import { ApprovalSheet } from '../../src/components/ApprovalSheet';
 import { StepScreenshot } from '../../src/components/StepScreenshot';
 import { frameUri } from '../../src/frame';
+import { TakeoverFrame } from '../../src/components/TakeoverFrame';
+import { sendInput, setTakeover } from '../../src/api/takeover';
+import { TakeoverInput } from '../../src/types';
 import { setOnScreenSession } from '../../src/notifications';
 
 // Which session screen currently owns notification silencing. Guarded so a stacked
@@ -23,6 +26,9 @@ export default function Session() {
   const [msg, setMsg] = useState('');
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const [viewing, setViewing] = useState<AgentStep | null>(null);
+  const [takeover, setTakeoverOn] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [inputError, setInputError] = useState<string>();
 
   const [active, setActive] = useState(AppState.currentState === 'active');
 
@@ -50,11 +56,23 @@ export default function Session() {
         setStatus(e.status);
         if (e.status !== 'awaiting_approval') setApproval(null); // answered elsewhere or session ended
       } else if (e.type === 'approval') setApproval(e.request);
+      else if (e.type === 'takeover') setTakeoverOn(e.enabled);
     });
   }, [host, id, active]);
 
   if (!host) return <View style={s.screen} />;
   const ended = status === 'done' || status === 'failed' || status === 'stopped';
+  const live = takeover && !ended;
+
+  const toggleTakeover = async () => {
+    setInputError(undefined);
+    try { setTakeoverOn((await setTakeover(host, id, !takeover)).takeover); }
+    catch (e) { setInputError(e instanceof Error ? e.message : String(e)); }
+  };
+  const input = (i: TakeoverInput) => {
+    setInputError(undefined);
+    sendInput(host, id, i).catch(e => setInputError(e instanceof Error ? e.message : String(e)));
+  };
   const btn = (label: string, onPress: () => void, color = colors.card) => (
     <Pressable style={[s.smallButton, { backgroundColor: color }]} onPress={onPress}><Text style={s.buttonText}>{label}</Text></Pressable>
   );
@@ -62,14 +80,41 @@ export default function Session() {
   return (
     <View style={s.screen}>
       <View style={s.frame}>
-        {frame ? <Image source={{ uri: frameUri(frame) }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+        {frame ? <TakeoverFrame uri={frameUri(frame)} enabled={live} onTap={(x, y) => input({ kind: 'click', x, y })} />
                : <Text style={s.muted}>Waiting for screen…</Text>}
       </View>
       <View style={s.row}>
         <Text style={[s.muted, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
-        {!ended && (status === 'paused' ? btn('Resume', () => control(host, id, 'resume')) : btn('Pause', () => control(host, id, 'pause')))}
-        {!ended && btn('STOP', () => control(host, id, 'stop'), colors.danger)}
+        {!ended && status !== 'awaiting_approval' && btn(live ? 'Hand back' : 'Take over', toggleTakeover, live ? colors.warn : colors.card)}
+        {!ended && !live && (status === 'paused' ? btn('Resume', () => control(host, id, 'resume')) : btn('Pause', () => control(host, id, 'pause')))}
+        {!ended && btn('STOP', () => control(host, id, 'stop').then(() => setTakeoverOn(false)), colors.danger)}
       </View>
+      {inputError && <Text style={{ color: colors.danger, fontSize: 13, marginBottom: 6 }}>{inputError}</Text>}
+      {live && (
+        <View style={{ marginBottom: 8 }}>
+          <Text style={[s.muted, { color: colors.warn, marginBottom: 6 }]}>You're in control: tap the screen to click.</Text>
+          <View style={[s.row, { marginVertical: 0 }]}>
+            <TextInput
+              style={[s.input, { flex: 1, marginBottom: 0 }]}
+              placeholder="Type on host…"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={typed}
+              onChangeText={setTyped}
+              onSubmitEditing={() => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }}
+            />
+            {btn('Type', () => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } })}
+          </View>
+          <View style={[s.row, { justifyContent: 'flex-start', marginVertical: 6 }]}>
+            {['Enter', 'Tab', 'Escape', 'Backspace'].map(k => (
+              <Pressable key={k} style={[s.smallButton, { backgroundColor: colors.card, marginLeft: 0, marginRight: 8, paddingHorizontal: 12 }]} onPress={() => input({ kind: 'key', key: k })}>
+                <Text style={s.buttonText}>{k === 'Backspace' ? '⌫' : k === 'Escape' ? 'Esc' : k}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
       <FlatList
         style={{ flex: 1 }}
         data={steps}
@@ -96,7 +141,7 @@ export default function Session() {
           setApproval(null);
         }}
       />
-      {!ended && (
+      {!ended && !live && (
         <View style={s.row}>
           <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} />
           {btn('Send', () => { if (msg.trim()) { sendMessage(host, id, msg.trim()); setMsg(''); } })}

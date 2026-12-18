@@ -61,6 +61,23 @@ Response: `200 { "status": SessionStatus }`. `stop` is the kill switch: it must 
 ### `POST /sessions/:id/approvals/:reqId`
 Body: `{ "approve": true }`. Response: `204`. If the request was already answered, the Bridge returns `invalid_state`.
 
+### `POST /sessions/:id/takeover`
+Turns manual takeover on or off (FR-13). Body: `{ "enabled": boolean }`. Response: `200 { "status": SessionStatus, "takeover": boolean }`.
+
+- **On:** the agent pauses (status becomes `paused`) and the user drives input.
+- **Off:** the agent resumes (status becomes `running`).
+- **Errors:** `invalid_state` if the session has ended, or if an approval is pending when turning takeover on.
+- While takeover is on, `resume` is rejected with `invalid_state`. `stop` always works and ends the takeover.
+
+### `POST /sessions/:id/input`
+Sends one input action while taken over. Response: `204`.
+```ts
+| { kind: 'click'; x: number; y: number } // 0–1, normalized to the frame image (not the phone view)
+| { kind: 'type'; text: string }
+| { kind: 'key'; key: string }            // e.g. "Enter", "Tab", "Escape", "Backspace", "cmd+c"
+```
+Errors: `invalid_state` if takeover is off, and `bad_request` for a malformed body. Each input is recorded as a step in the session.
+
 ### `GET /sessions/:id/steps/:stepId/screenshot`
 Returns the screenshot taken at that step as `image/jpeg` (the mock bridge serves `image/png`). It requires the same `Authorization` header as other requests. Returns `404 not_found` if the step has no screenshot. Clients must use the step's `screenshotUrl` rather than building this path themselves, and a step without `screenshotUrl` has no screenshot (FR-10).
 
@@ -114,14 +131,11 @@ type BridgeEvent =
 - **Close codes**: `4001` means unauthorized and `4004` means the session wasn't found. On those two codes the client does not reconnect; it does on any other close.
 - **Keepalive**: the Bridge sends a ping every 20 s.
 
-### Planned (v0.2)
-The app will be able to send these client-to-server messages for takeover (FR-13):
+### Takeover event (FR-13)
 ```ts
 | { type: 'takeover'; enabled: boolean }
-| { type: 'input'; kind: 'click'; x: number; y: number }     // x and y are 0–1, normalized to the frame
-| { type: 'input'; kind: 'type'; text: string }
-| { type: 'input'; kind: 'key'; key: string }                // e.g. "Enter", "cmd+c"
 ```
+The Bridge broadcasts this event whenever takeover changes, and replays it on connect while takeover is on. Frames keep streaming during takeover even though the status is `paused`.
 
 ## Approval Rules (FR-15)
 The rules are stored per host on the Bridge, and the app edits them from that host's Approval Rules screen.
