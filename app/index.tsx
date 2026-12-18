@@ -40,7 +40,7 @@ export default function Hosts() {
         renderItem={({ item }) => (
           <Pressable
             style={s.card}
-            onPress={() => router.push(`/host/${item.id}`)}
+            onPress={() => (item.status === 'unauthorized' ? router.push(`/pair?repair=${item.id}`) : router.push(`/host/${item.id}`))}
             onLongPress={() => Alert.alert(item.name, item.url, [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Rename', onPress: () => { setNewName(item.name); setRenaming(item); } },
@@ -52,7 +52,7 @@ export default function Hosts() {
               } },
             ])}>
             <Text style={s.title}><Text style={{ color: dot[item.status ?? 'offline'] }}>● </Text>{item.name}</Text>
-            <Text style={s.muted}>{item.url} · <Text style={item.status === 'unauthorized' && { color: colors.danger }}>{item.status ? label[item.status] : '…'}</Text></Text>
+            <Text style={s.muted}>{item.url} · <Text style={item.status === 'unauthorized' && { color: colors.danger }}>{item.status ? label[item.status] : '…'}</Text>{item.status === 'unauthorized' ? ' · tap to fix' : ''}</Text>
           </Pressable>
         )}
       />

@@ -50,6 +50,11 @@ export async function pushAvailability(): Promise<'ok' | 'simulator' | 'denied' 
 export const currentPushToken = async () => lastToken ?? getPushToken(false);
 
 const registered = new Set<string>(); // `${hostId}|${pushToken}` that the host has accepted in this run
+/** Call when a host gets a new pairing token: its Bridge must be told about this phone again. */
+export const forgetPushRegistration = (hostId: string) => {
+  for (const key of registered) if (key.startsWith(`${hostId}|`)) registered.delete(key);
+};
+
 let syncing: Promise<void> = Promise.resolve();
 
 /**

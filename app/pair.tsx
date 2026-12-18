@@ -1,27 +1,37 @@
 import { useState } from 'react';
 import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { router } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { addHost } from '../src/store/hosts';
 import { checkBridgeUrl } from '../src/api/bridge';
-import { syncPushRegistration } from '../src/notifications';
+import { forgetPushRegistration, syncPushRegistration } from '../src/notifications';
+import { useHost } from '../src/useHost';
 import { s, colors } from '../src/theme';
 
 const INSECURE = 'Unencrypted connection: anyone on this network can read the pairing token and the screen stream.';
 
 // QR payload: {"name":"...","url":"https://...","token":"..."}
+// With ?repair=<host id> the screen re-pairs that host: name and URL start from the saved ones and the
+// new token replaces the old one under the same id, so history and push links keep working.
 export default function Pair() {
+  const { repair } = useLocalSearchParams<{ repair?: string }>();
+  const old = useHost(repair) ?? undefined; // undefined when pairing a new host, or while loading
   const [perm, requestPerm] = useCameraPermissions();
   const [scan, setScan] = useState(false);
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
+  // undefined = not edited yet, so the saved value (if re-pairing) shows through.
+  const [nameEdit, setName] = useState<string>();
+  const [urlEdit, setUrl] = useState<string>();
+  const name = nameEdit ?? old?.name ?? '';
+  const url = urlEdit ?? old?.url ?? '';
   const [token, setToken] = useState('');
   const [error, setError] = useState<string>();
 
   const typed = url.trim() ? checkBridgeUrl(url) : null;
 
   const store = async (n: string, u: string, t: string) => {
-    await addHost({ id: String(Date.now()), name: n.trim() || u, url: u }, t);
+    const id = old?.id ?? String(Date.now());
+    await addHost({ id, name: n.trim() || old?.name || u, url: u }, t);
+    forgetPushRegistration(id);
     syncPushRegistration();
     router.back();
   };
@@ -57,6 +67,8 @@ export default function Pair() {
 
   return (
     <View style={s.screen}>
+      {old && <Stack.Screen options={{ title: 'Re-pair Host' }} />}
+      {old && <Text style={[s.muted, { color: colors.warn, marginBottom: 12 }]}>{old.name} rejected this phone’s saved token. Scan its pairing code again, or enter a new token, to replace it.</Text>}
       <Pressable style={s.button} onPress={async () => ((perm?.granted || (await requestPerm()).granted) && setScan(true))}>
         <Text style={s.buttonText}>Scan QR</Text>
       </Pressable>
