@@ -88,7 +88,7 @@ export function ApprovalSheet({ request, frame, onAnswer, onStop, connected, onC
 
   // Android back and the Close control both hide the sheet without answering: a modal must never trap the user.
   return (
-    <Modal visible={!!request} transparent animationType="slide" onRequestClose={onClose} onShow={onShow}>
+    <Modal visible={!!request} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose} onShow={onShow}>
       <View style={st.backdrop}>
         <View style={st.sheet} accessibilityViewIsModal importantForAccessibility="yes">
           <View style={st.header}>

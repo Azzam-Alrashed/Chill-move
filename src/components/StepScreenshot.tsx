@@ -25,7 +25,7 @@ export function StepScreenshot({ host, step, onClose }: { host: Host; step: Agen
   }, [host, key]);
 
   return (
-    <Modal visible={!!step} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={!!step} transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
       <Pressable style={st.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close screenshot" accessibilityViewIsModal>
         <Text style={st.caption}>{step?.summary}</Text>
         {step?.action && <Text style={st.action}>{step.action}</Text>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, FlatList, StyleSheet, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, FlatList, StyleSheet, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
 import { getSession } from '../../src/api/history';
@@ -96,8 +96,21 @@ export default function Session() {
     });
   }, [host, id, active, stats]);
 
+  // Leaving mid-takeover (Android back, iOS swipe, header back) must never be silent: the agent stays
+  // paused while this phone holds control, so ask first and offer to hand back.
+  const holdingControl = takeover && !(['done', 'failed', 'stopped'] as SessionStatus[]).includes(status) && conn !== 'closed';
+  const [leaving, setLeaving] = useState(false);
+  usePreventRemove(holdingControl && !leaving, ({ repeat }) => {
+    if (!host) return;
+    Alert.alert('You’re in control', 'The agent stays paused while you hold control. It takes over again after a few idle minutes.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Hand back and leave', onPress: () => { setLeaving(true); setTakeover(host, id, false).catch(() => {}).finally(repeat); } },
+      { text: 'Leave in control', style: 'destructive', onPress: () => { setLeaving(true); repeat(); } },
+    ]);
+  });
+
   if (host === null) return <MissingHost />;
-  if (!host) return <View style={s.screen} />;
+  if (!host) return <View style={[s.screen, { justifyContent: 'center' }]}><ActivityIndicator color={colors.muted} accessibilityLabel="Loading session" /></View>;
   if (known === null || (conn === 'closed' && !known)) return (
     <View style={[s.screen, { justifyContent: 'center' }]}>
       <Text style={[s.title, { textAlign: 'center' }]}>Session unavailable on this host</Text>
