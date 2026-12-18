@@ -261,8 +261,10 @@ const server = http.createServer(async (req, res) => {
       if (ended) return err(res, 409, 'invalid_state', 'Session ended');
       if (!s.pending || s.pending.id !== p[3]) return err(res, s.pending ? 404 : 409, s.pending ? 'not_found' : 'invalid_state', 'No such pending approval');
       const b = await readBody(req);
+      // Only a real boolean counts: "false" (a string) must not approve, and a garbled body must not deny.
+      if (typeof b?.approve !== 'boolean') return err(res, 400, 'bad_request', 'approve must be true or false');
       const { cursor } = s.pending; s.pending = null;
-      if (b?.approve) { s.approvedAt[cursor] = true; setStatus(s, 'running'); }
+      if (b.approve) { s.approvedAt[cursor] = true; setStatus(s, 'running'); }
       // Deny (spec): the action is not performed and the agent is told. A real agent may carry on another
       // way; the mock always ends the task as 'stopped'.
       else { addStep(s, 'Action denied by user'); setStatus(s, 'stopped'); }

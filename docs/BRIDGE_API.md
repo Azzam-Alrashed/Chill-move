@@ -60,7 +60,7 @@ Sends a follow-up instruction. Body: `{ "text": "also check Friday" }`. Response
 Response: `200 { "status": SessionStatus }`. `stop` is the kill switch: it must halt all input to the host immediately, whatever state the session is in.
 
 ### `POST /sessions/:id/approvals/:reqId`
-Body: `{ "approve": true }`. Response: `204`. If the request was already answered, the Bridge returns `invalid_state`.
+Body: `{ "approve": boolean }`. Response: `204`. `approve` must be a JSON boolean: a string such as `"false"`, a missing field or a non-JSON body returns `400 bad_request` and leaves the approval pending. If the request was already answered, the Bridge returns `invalid_state`.
 
 - **Approve:** the agent performs the action and the status returns to `running`.
 - **Deny:** the agent does not perform that action. The Bridge records a step `Action denied by user` and tells the agent, which then chooses whether to continue another way (status `running`) or give up (status `stopped`). Clients must handle either outcome.
