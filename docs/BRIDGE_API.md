@@ -64,6 +64,24 @@ Body: `{ "approve": true }`. Response: `204`. If the request was already answere
 ### `GET /sessions/:id/steps/:stepId/screenshot`
 Returns `image/jpeg`.
 
+### `POST /devices`
+Registers a phone for push notifications (FR-12). Re-sent on every app launch, so it must be idempotent per token.
+```json
+{ "pushToken": "ExponentPushToken[...]", "platform": "ios" | "android", "hostId": "<app-side host id>" }
+```
+→ `204`
+
+### Push notifications
+The Bridge sends pushes through the Expo push API (`https://exp.host/--/api/v2/push/send`) for these events:
+
+| Event | Title |
+|---|---|
+| `approval` | Approval needed |
+| status `done` | Task complete |
+| status `failed` | Task failed |
+
+Every push carries `data: { sessionId, hostId }`, and tapping it opens that session in the app. The Bridge drops a token when Expo answers `DeviceNotRegistered`.
+
 ## WebSocket
 `wss://<host>/sessions/:id/events?token=<token>`
 

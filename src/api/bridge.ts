@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { BridgeEvent, Host, HostStatus } from '../types';
 import { getToken } from '../store/hosts';
 
@@ -19,6 +20,10 @@ export async function getStatus(host: Host): Promise<HostStatus> {
     return 'offline';
   }
 }
+
+/** Register this phone for push (FR-12). hostId is echoed back in notification data. */
+export const registerDevice = (host: Host, pushToken: string) =>
+  post(host, '/devices', { pushToken, platform: Platform.OS, hostId: host.id });
 
 export const startSession = (host: Host, prompt: string): Promise<{ id: string }> => post(host, '/sessions', { prompt });
 export const sendMessage = (host: Host, id: string, text: string) => post(host, `/sessions/${id}/message`, { text });

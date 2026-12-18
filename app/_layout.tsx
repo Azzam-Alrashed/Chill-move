@@ -1,7 +1,20 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { handleNotificationTaps, getPushToken } from '../src/notifications';
+import { listHosts } from '../src/store/hosts';
+import { registerDevice } from '../src/api/bridge';
 
 export default function RootLayout() {
+  useEffect(() => {
+    const off = handleNotificationTaps();
+    // Re-register on every launch: tokens can rotate.
+    getPushToken().then(async token => {
+      if (!token) return;
+      for (const h of await listHosts()) registerDevice(h, token).catch(() => {});
+    });
+    return off;
+  }, []);
   return (
     <>
       <StatusBar style="light" />

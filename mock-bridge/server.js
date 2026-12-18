@@ -11,6 +11,17 @@ const FRAME = fs.readFileSync(path.join(__dirname, '../assets/icon.png')).toStri
 
 const sessions = new Map(); // id -> session
 let activeId = null;
+const devices = new Map(); // pushToken -> { platform, hostId }
+
+// FR-12: push via Expo push service. Skipped (logged) when no devices are registered.
+async function push(s, title, body) {
+  if (!devices.size) return;
+  const messages = [...devices].map(([to, d]) => ({ to, title, body, sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
+  try {
+    const r = await fetch('https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(messages) });
+    console.log('push', title, r.status);
+  } catch (e) { console.log('push failed', e.message); }
+}
 
 const FAKE_STEPS = [
   ['Taking a screenshot to see the desktop', 'screenshot()'],
@@ -36,6 +47,8 @@ const setStatus = (s, status) => {
   s.status = status;
   if (['done', 'failed', 'stopped'].includes(status)) { s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
   broadcast(s, { type: 'status', status });
+  if (status === 'done') push(s, 'Task complete ✅', s.prompt);
+  if (status === 'failed') push(s, 'Task failed ❌', s.prompt);
 };
 
 function tick(s) {
@@ -46,6 +59,7 @@ function tick(s) {
   if (kind === 'approval' && !s.approvedAt?.[s.cursor]) {
     s.pending = { id: `a_${s.cursor}`, description: summary, cursor: s.cursor };
     setStatus(s, 'awaiting_approval');
+    push(s, 'Approval needed ⚠️', summary);
     return broadcast(s, { type: 'approval', request: { id: s.pending.id, description: s.pending.description } });
   }
   const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary, ...(action && { action }), screenshotUrl: `/sessions/${s.id}/steps/st_${s.steps.length + 1}/screenshot` };
@@ -76,6 +90,14 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/status')
     return send(res, 200, { status: activeId ? 'busy' : 'online', version: '0.1.0-mock', activeSessionId: activeId });
+
+  if (req.method === 'POST' && url.pathname === '/devices') {
+    const b = await readBody(req);
+    if (!b?.pushToken) return err(res, 400, 'bad_request', 'pushToken required');
+    devices.set(b.pushToken, { platform: b.platform, hostId: b.hostId });
+    console.log('device registered', b.platform);
+    return send(res, 204);
+  }
 
   if (p[0] === 'sessions' && p.length === 1) {
     if (req.method === 'GET') {

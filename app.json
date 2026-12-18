@@ -29,7 +29,8 @@
         {
           "cameraPermission": "Scan the pairing QR code"
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "scheme": "chillmove"
   }
