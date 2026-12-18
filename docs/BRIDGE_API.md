@@ -68,7 +68,7 @@ Turns manual takeover on or off (FR-13). Body: `{ "enabled": boolean }`. Header:
 - **On:** the agent pauses (status becomes `paused`) and the phone that sent the request owns the takeover.
 - **Off:** the status returns to whatever it was before the takeover. An agent the user had paused stays `paused`; otherwise it goes back to `running`.
 - **Ownership:** only the owning client may send input or turn takeover off. Any other client gets `409 not_owner`.
-- **Idle timeout:** after a few minutes with no input (3 minutes in the mock, set with `TAKEOVER_IDLE_MS`), the Bridge hands control back automatically. It records a step, broadcasts `takeover: false`, and sends a push titled "Takeover ended", which can't be muted.
+- **Idle timeout:** after a few minutes with no input (3 minutes in the mock, set with `TAKEOVER_IDLE_MS`), the Bridge hands control back automatically. It records a step, broadcasts `takeover: false`, and sends a push titled "Takeover ended", which can't be muted and, like every push, carries no details.
 - **Errors:** `bad_request` if the header is missing. `invalid_state` if the session has ended, or if an approval is pending when turning takeover on.
 - While takeover is on, `resume` is rejected with `invalid_state`. `stop` always works: it ends the takeover and broadcasts `takeover: false`.
 
@@ -100,10 +100,13 @@ The Bridge sends pushes through the Expo push API (`https://exp.host/--/api/v2/p
 | Event | Title |
 |---|---|
 | `approval` | Approval needed |
-| status `done` | Task complete |
+| status `done` | Task finished |
 | status `failed` | Task failed |
+| takeover idle timeout | Takeover ended |
 
-Every push carries `data: { sessionId, hostId }`, and tapping it opens that session in the app. The Bridge drops a token when Expo answers `DeviceNotRegistered`.
+Every push carries `data: { sessionId, hostId }`, and tapping it opens that session in the app.
+
+**Privacy (NFR-2):** a push has only the generic title above, with no body. It never contains the task prompt, step summaries or approval descriptions, because pushes pass through Expo, APNs and FCM and appear on the lock screen. The app fetches the details over the authenticated API once it's opened. The Bridge drops a token when Expo answers `DeviceNotRegistered`.
 
 ### `GET /notifications?pushToken=<token>` → `200 NotificationPrefs`
 ### `PUT /notifications`

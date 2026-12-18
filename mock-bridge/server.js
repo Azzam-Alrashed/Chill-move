@@ -28,11 +28,13 @@ const isPlainObject = b => !!b && typeof b === 'object' && !Array.isArray(b);
 
 // FR-12: push via Expo push service. Skipped when no devices are registered or the event is muted (FR-16).
 // `event` outside NOTIFY_KEYS (e.g. 'takeover') can't be muted.
+// NFR-2: pushes travel through Expo/APNs/FCM and show on the lock screen, so they carry only a
+// generic title. No prompt, step or approval text. The app fetches details after it opens.
 async function push(s, event, title, body) {
   const targets = [...devices].filter(([to]) => !NOTIFY_KEYS.includes(event) || prefsFor(to)[event]);
   if (!targets.length) return console.log('push skipped', event);
   const tokens = targets.map(([to]) => to);
-  const messages = targets.map(([to, d]) => ({ to, title, body, sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
+  const messages = targets.map(([to, d]) => ({ to, title, ...(body && { body }), sound: 'default', priority: 'high', data: { sessionId: s.id, hostId: d.hostId } }));
   try {
     const r = await fetch(process.env.PUSH_URL || 'https://exp.host/--/api/v2/push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(messages) });
     console.log('push', title, r.status);
@@ -70,8 +72,8 @@ const setStatus = (s, status) => {
   s.status = status;
   if (['done', 'failed', 'stopped'].includes(status)) { clearTimeout(s.idleTimer); s.endedAt = Date.now(); clearInterval(s.timer); clearInterval(s.frames); if (activeId === s.id) activeId = null; }
   broadcast(s, { type: 'status', status });
-  if (status === 'done') push(s, 'done', 'Task complete ✅', s.prompt);
-  if (status === 'failed') push(s, 'failed', 'Task failed ❌', s.prompt);
+  if (status === 'done') push(s, 'done', 'Task finished', null);
+  if (status === 'failed') push(s, 'failed', 'Task failed', null);
 };
 
 function tick(s) {
@@ -82,7 +84,7 @@ function tick(s) {
   if (needsApproval(action, category) && !s.approvedAt?.[s.cursor]) {
     s.pending = { id: `a_${s.cursor}`, description: summary, cursor: s.cursor };
     setStatus(s, 'awaiting_approval');
-    push(s, 'approval', 'Approval needed ⚠️', summary);
+    push(s, 'approval', 'Approval needed', null);
     return broadcast(s, { type: 'approval', request: { id: s.pending.id, description: s.pending.description } });
   }
   const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary, ...(action && { action }), screenshotUrl: `/sessions/${s.id}/steps/st_${s.steps.length + 1}/screenshot` };
@@ -102,7 +104,7 @@ function armIdle(s) {
   s.idleTimer = setTimeout(() => {
     if (!s.takeover) return;
     endTakeover(s, 'Takeover timed out: control handed back');
-    push(s, 'takeover', 'Takeover ended ⏱', 'No input for a while, so the agent has control again.');
+    push(s, 'takeover', 'Takeover ended', null);
   }, TAKEOVER_IDLE_MS);
 }
 function startTakeover(s, clientId) {
