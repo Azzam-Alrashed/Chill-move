@@ -13,7 +13,9 @@ const tint: Record<SessionStatus, string> = {
   done: colors.ok, failed: colors.danger, stopped: colors.muted,
 };
 
-const when = (ts: number) => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Dates follow the device's language and 12/24-hour setting but are always Gregorian: session times get
+// compared with the host computer's own logs and clock, which are Gregorian whatever the phone's region.
+const when = (ts: number) => new Date(ts).toLocaleString(undefined, { calendar: 'gregory', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const dur = (a: number, b: number | null) => {
   if (!b) return '';
   const sec = Math.round((b - a) / 1000);

@@ -62,9 +62,9 @@ export default function Pair() {
       </Pressable>
       <Text style={[s.muted, { textAlign: 'center', marginVertical: 16 }]}>or enter manually</Text>
       <TextInput style={s.input} placeholder="Name" placeholderTextColor={colors.muted} value={name} onChangeText={setName} />
-      <TextInput style={s.input} placeholder="https://host:port" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url" value={url} onChangeText={setUrl} />
+      <TextInput style={s.input} placeholder="https://host:port" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url" value={url} onChangeText={v => { setUrl(v); setError(undefined); }} />
       {typed?.ok && typed.insecure && <Text style={{ color: colors.warn, fontSize: 13, marginBottom: 12 }}>⚠︎ {INSECURE}</Text>}
-      <TextInput style={s.input} placeholder="Token" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} secureTextEntry value={token} onChangeText={setToken} />
+      <TextInput style={s.input} placeholder="Token" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} secureTextEntry textContentType="none" autoComplete="off" importantForAutofill="no" value={token} onChangeText={v => { setToken(v); setError(undefined); }} />
       {error && <Text style={{ color: colors.danger, fontSize: 13, marginBottom: 12 }}>{error}</Text>}
       <Pressable style={s.button} onPress={() => save(name, url, token, false)}><Text style={s.buttonText}>Save</Text></Pressable>
     </View>
