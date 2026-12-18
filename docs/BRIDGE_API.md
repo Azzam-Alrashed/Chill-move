@@ -62,6 +62,10 @@ Response: `200 { "status": SessionStatus }`. `stop` is the kill switch: it must 
 ### `POST /sessions/:id/approvals/:reqId`
 Body: `{ "approve": true }`. Response: `204`. If the request was already answered, the Bridge returns `invalid_state`.
 
+- **Approve:** the agent performs the action and the status returns to `running`.
+- **Deny:** the agent does not perform that action. The Bridge records a step `Action denied by user` and tells the agent, which then chooses whether to continue another way (status `running`) or give up (status `stopped`). Clients must handle either outcome.
+- **Mock:** the mock bridge always ends the session as `stopped` after a Deny.
+
 ### `POST /sessions/:id/takeover`
 Turns manual takeover on or off (FR-13). Body: `{ "enabled": boolean }`. Header: `X-Client-Id: <stable per-install id>`, required. Response: `200 { "status": SessionStatus, "takeover": boolean }`.
 

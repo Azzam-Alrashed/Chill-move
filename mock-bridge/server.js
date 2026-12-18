@@ -258,7 +258,9 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const { cursor } = s.pending; s.pending = null;
       if (b?.approve) { s.approvedAt[cursor] = true; setStatus(s, 'running'); }
-      else { const step = { id: `st_${s.steps.length + 1}`, at: Date.now(), summary: 'Action denied by user' }; s.steps.push(step); broadcast(s, { type: 'step', step }); setStatus(s, 'stopped'); }
+      // Deny (spec): the action is not performed and the agent is told. A real agent may carry on another
+      // way; the mock always ends the task as 'stopped'.
+      else { addStep(s, 'Action denied by user'); setStatus(s, 'stopped'); }
       return send(res, 204);
     }
   }
