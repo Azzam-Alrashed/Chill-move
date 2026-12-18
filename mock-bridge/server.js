@@ -7,6 +7,8 @@ const { Server: WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT || 8787);
 const TOKEN = process.env.TOKEN || 'dev';
+const TICK_MS = Number(process.env.TICK_MS) || 1500; // fake agent step interval
+const FRAME_MS = Number(process.env.FRAME_MS) || 200; // screen frame interval (5 fps)
 const FRAME = fs.readFileSync(path.join(__dirname, '../assets/icon.png')).toString('base64');
 
 const sessions = new Map(); // id -> session
@@ -85,8 +87,8 @@ function startSession(prompt) {
   const id = `s_${Date.now().toString(36)}`;
   const s = { id, prompt, status: 'running', createdAt: Date.now(), endedAt: null, steps: [], cursor: 0, clients: new Set(), pending: null, approvedAt: {}, takeover: false };
   s.steps.push({ id: 'st_0', at: Date.now(), summary: `Received task: ${prompt}` });
-  s.timer = setInterval(() => tick(s), 1500);
-  s.frames = setInterval(() => (s.status === 'running' || s.takeover) && broadcast(s, { type: 'frame', data: FRAME }), 200); // 5 fps
+  s.timer = setInterval(() => tick(s), TICK_MS);
+  s.frames = setInterval(() => (s.status === 'running' || s.takeover) && broadcast(s, { type: 'frame', data: FRAME }), FRAME_MS);
   sessions.set(id, s);
   activeId = id;
   return s;
