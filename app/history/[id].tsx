@@ -68,7 +68,7 @@ export default function History() {
     <View style={s.screen}>
       <Stack.Screen options={{ title: host ? `${host.name} · History` : 'History' }} />
       {error && <Text style={{ color: colors.danger, marginBottom: 12 }}>Couldn’t load history: {error}</Text>}
-      {error && !items && <Pressable style={s.button} onPress={() => load('first', host)}><Text style={s.buttonText}>Try again</Text></Pressable>}
+      {error && !items && <Pressable accessibilityRole="button" style={s.button} onPress={() => load('first', host)}><Text style={s.buttonText}>Try again</Text></Pressable>}
       {!items && !error && <ActivityIndicator color={colors.muted} />}
       {items && (
         <FlatList
@@ -80,7 +80,12 @@ export default function History() {
           ListEmptyComponent={<Text style={s.muted}>No sessions yet.</Text>}
           ListFooterComponent={busy === 'more' ? <ActivityIndicator color={colors.muted} /> : undefined}
           renderItem={({ item }) => (
-            <Pressable style={s.card} onPress={() => router.push(`/session/${item.id}?host=${id}`)}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.prompt}, ${item.status.replace('_', ' ')}, ${when(item.createdAt)}`}
+              accessibilityHint="Opens this session"
+              style={s.card}
+              onPress={() => router.push(`/session/${item.id}?host=${id}`)}>
               <Text style={s.text} numberOfLines={2}>{item.prompt}</Text>
               <Text style={s.muted}>
                 <Text style={{ color: tint[item.status] }}>● {item.status.replace('_', ' ')}</Text>

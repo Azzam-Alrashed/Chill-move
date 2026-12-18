@@ -53,8 +53,8 @@ export function TakeoverFrame({ uri, enabled, onTap }: Props) {
 
   return (
     <View style={StyleSheet.absoluteFill} onLayout={onLayout}>
-      <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" onLoad={onLoad} onError={() => setFailed(true)} />
-      {enabled && <Pressable style={StyleSheet.absoluteFill} onPress={onPress} accessibilityLabel="Tap to click on the host screen" />}
+      <Image accessible accessibilityRole="image" accessibilityLabel="Live view of the host screen" source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" onLoad={onLoad} onError={() => setFailed(true)} />
+      {enabled && <Pressable style={StyleSheet.absoluteFill} onPress={onPress} accessibilityRole="button" accessibilityLabel="Host screen, tap to click" accessibilityHint="Clicks the host computer at the point you tap" />}
       {/* Border as an overlay so it doesn't shrink the layout box the tap math uses. */}
       {enabled && <View pointerEvents="none" style={[StyleSheet.absoluteFill, st.live]} />}
       {pulse && <View pointerEvents="none" style={[st.pulse, { left: pulse.x - 14, top: pulse.y - 14 }]} />}

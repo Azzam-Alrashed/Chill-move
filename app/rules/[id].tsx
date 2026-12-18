@@ -61,7 +61,7 @@ export default function Rules() {
             <Text style={s.title}>{it.label}</Text>
             <Text style={s.muted}>{it.hint}</Text>
           </View>
-          <Switch accessibilityLabel={it.label} value={rules[it.key]} onValueChange={v => toggle(it.key, v)} trackColor={{ true: colors.ok }} />
+          <Switch accessibilityLabel={it.label} accessibilityHint={it.hint} value={rules[it.key]} onValueChange={v => toggle(it.key, v)} trackColor={{ true: colors.ok }} />
         </View>
       ))}
     </View>

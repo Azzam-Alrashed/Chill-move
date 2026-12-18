@@ -26,11 +26,11 @@ export function StepScreenshot({ host, step, onClose }: { host: Host; step: Agen
 
   return (
     <Modal visible={!!step} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={st.backdrop} onPress={onClose} accessibilityLabel="Close screenshot">
+      <Pressable style={st.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close screenshot" accessibilityViewIsModal>
         <Text style={st.caption}>{step?.summary}</Text>
         {step?.action && <Text style={st.action}>{step.action}</Text>}
         <View style={st.frame}>
-          {src && <Image source={src} style={StyleSheet.absoluteFill} resizeMode="contain" onLoad={() => mark('ok')} onError={() => mark('error')} />}
+          {src && <Image accessible accessibilityRole="image" accessibilityLabel={`Screenshot: ${step?.summary ?? ''}`} source={src} style={StyleSheet.absoluteFill} resizeMode="contain" onLoad={() => mark('ok')} onError={() => mark('error')} />}
           {state === 'loading' && <ActivityIndicator color={colors.muted} />}
           {state === 'error' && <Text style={st.muted}>Screenshot unavailable</Text>}
         </View>

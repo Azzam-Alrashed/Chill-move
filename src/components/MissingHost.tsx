@@ -10,7 +10,7 @@ export function MissingHost() {
       <Text style={[s.muted, { textAlign: 'center', marginBottom: 16 }]}>
         This host isn’t paired on this phone anymore. It may have been removed, or the link is out of date.
       </Text>
-      <Pressable style={s.button} onPress={() => (router.canDismiss() ? router.dismissAll() : router.replace('/'))}>
+      <Pressable accessibilityRole="button" style={s.button} onPress={() => (router.canDismiss() ? router.dismissAll() : router.replace('/'))}>
         <Text style={s.buttonText}>Back to hosts</Text>
       </Pressable>
     </View>

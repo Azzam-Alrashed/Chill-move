@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ComponentRef, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ApprovalRequest } from '../types';
 import { colors } from '../theme';
 import { frameUri } from '../frame';
@@ -60,6 +60,15 @@ export function ApprovalSheet({ request, frame, onAnswer, onStop, connected, onC
   }, [requestId]);
   const armed = !!requestId && armedId === requestId;
 
+  // VoiceOver/TalkBack: announce the request and move focus into the sheet when it appears, so screen
+  // reader users aren't left on the covered screen behind it.
+  const titleRef = useRef<ComponentRef<typeof View>>(null);
+  const onShow = () => {
+    AccessibilityInfo.announceForAccessibility(`Approval needed: ${request?.description ?? ''}`);
+    const node = findNodeHandle(titleRef.current);
+    if (node) setTimeout(() => AccessibilityInfo.setAccessibilityFocus(node), 100);
+  };
+
   const answer = async (approve: boolean) => {
     if (!armed || !connected) return;
     setBusy(approve ? 'approve' : 'deny');
@@ -79,27 +88,29 @@ export function ApprovalSheet({ request, frame, onAnswer, onStop, connected, onC
 
   // Android back and the Close control both hide the sheet without answering: a modal must never trap the user.
   return (
-    <Modal visible={!!request} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={!!request} transparent animationType="slide" onRequestClose={onClose} onShow={onShow}>
       <View style={st.backdrop}>
-        <View style={st.sheet}>
+        <View style={st.sheet} accessibilityViewIsModal importantForAccessibility="yes">
           <View style={st.header}>
-            <Text style={st.badge}>⚠︎ APPROVAL NEEDED</Text>
+            <View ref={titleRef} accessible accessibilityRole="header" accessibilityLabel="Approval needed" style={{ flexShrink: 1 }}>
+              <Text style={st.badge}>⚠︎ APPROVAL NEEDED</Text>
+            </View>
             {/* Stop stays enabled even while an answer is in flight. */}
-            <Pressable accessibilityRole="button" accessibilityLabel="Stop session" disabled={busy === 'stop'} style={st.stop} onPress={stop}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Stop session" accessibilityState={{ disabled: busy === 'stop', busy: busy === 'stop' }} disabled={busy === 'stop'} style={st.stop} onPress={stop}>
               {busy === 'stop' ? <ActivityIndicator color="#fff" size="small" /> : <Text style={st.stopText}>■ STOP</Text>}
             </Pressable>
           </View>
           <Text style={st.desc}>{request?.description}</Text>
-          {frame && <Image source={{ uri: frameUri(frame) }} style={st.frame} resizeMode="contain" />}
+          {frame && <Image accessible accessibilityRole="image" accessibilityLabel="Host screen when the request was made" source={{ uri: frameUri(frame) }} style={st.frame} resizeMode="contain" />}
           {connected
             ? <Text style={st.hint}>The agent is paused until you decide.</Text>
             : <Text style={[st.hint, { color: colors.warn }]} accessibilityLiveRegion="polite">Connection lost, reconnecting… Approve and Deny are paused.</Text>}
-          {error && <Text style={st.error}>{error}</Text>}
+          {error && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={st.error}>{error}</Text>}
           <View style={st.row}>
-            <Pressable accessibilityRole="button" disabled={!!busy || !armed || !connected} style={[st.btn, { backgroundColor: colors.danger }, (!!busy || !armed || !connected) && st.dim]} onPress={() => answer(false)}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Deny this action" accessibilityState={{ disabled: !!busy || !armed || !connected, busy: busy === 'deny' }} disabled={!!busy || !armed || !connected} style={[st.btn, { backgroundColor: colors.danger }, (!!busy || !armed || !connected) && st.dim]} onPress={() => answer(false)}>
               {busy === 'deny' ? <ActivityIndicator color="#fff" /> : <Text style={st.btnText}>Deny</Text>}
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={!!busy || !armed || !connected} style={[st.btn, { backgroundColor: colors.ok }, (!!busy || !armed || !connected) && st.dim]} onPress={() => answer(true)}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Approve this action" accessibilityState={{ disabled: !!busy || !armed || !connected, busy: busy === 'approve' }} disabled={!!busy || !armed || !connected} style={[st.btn, { backgroundColor: colors.ok }, (!!busy || !armed || !connected) && st.dim]} onPress={() => answer(true)}>
               {busy === 'approve' ? <ActivityIndicator color="#000" /> : <Text style={[st.btnText, { color: '#000' }]}>Approve</Text>}
             </Pressable>
           </View>
@@ -115,9 +126,9 @@ export function ApprovalSheet({ request, frame, onAnswer, onStop, connected, onC
 const st = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: { backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 40 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  header: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   badge: { color: colors.warn, fontWeight: '700', fontSize: 13, letterSpacing: 1 },
-  stop: { backgroundColor: colors.danger, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 12, minWidth: 72, alignItems: 'center' },
+  stop: { backgroundColor: colors.danger, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 12, minWidth: 72, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   stopText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   desc: { color: colors.text, fontSize: 18, fontWeight: '600', marginBottom: 12 },
   frame: { width: '100%', aspectRatio: 16 / 10, borderRadius: 10, backgroundColor: '#000', marginBottom: 12 },
@@ -127,6 +138,6 @@ const st = StyleSheet.create({
   btn: { flex: 1, borderRadius: 12, paddingVertical: 16, alignItems: 'center' },
   dim: { opacity: 0.5 },
   btnText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  close: { alignItems: 'center', paddingVertical: 14, marginTop: 6 },
+  close: { alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingVertical: 14, marginTop: 6 },
   closeText: { color: colors.muted, fontSize: 15, fontWeight: '600' },
 });

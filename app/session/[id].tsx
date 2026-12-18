@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, StyleSheet, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
@@ -124,8 +124,15 @@ export default function Session() {
     setInputError(undefined);
     sendInput(host, id, i).catch(e => setInputError(e instanceof Error ? e.message : String(e)));
   };
-  const btn = (label: string, onPress: () => void, color = colors.card, disabled = false) => (
-    <Pressable disabled={disabled} style={[s.smallButton, { backgroundColor: color }, disabled && { opacity: 0.4 }]} onPress={onPress}>
+  // Every control: a role, a spoken label, a disabled state, and a 44 pt minimum target.
+  const btn = (label: string, onPress: () => void, color = colors.card, disabled = false, a11yLabel = label) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      style={[s.smallButton, st.target, { backgroundColor: color }, disabled && { opacity: 0.4 }]}
+      onPress={onPress}>
       <Text style={s.buttonText}>{label}</Text>
     </Pressable>
   );
@@ -150,13 +157,14 @@ export default function Session() {
         {frame ? <TakeoverFrame uri={frameUri(frame)} enabled={canAct} onTap={(x, y) => input({ kind: 'click', x, y })} />
                : <Text style={s.muted}>{ended ? 'Session ended · no live screen' : 'Waiting for screen…'}</Text>}
       </View>
-      <View style={s.row}>
-        <Text style={[s.muted, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
+      {/* Wraps instead of clipping when Dynamic Type makes the buttons wide. */}
+      <View style={[s.row, st.wrapRow]}>
+        <Text accessibilityLabel={`Status: ${status.replace('_', ' ')}`} style={[s.muted, { flexShrink: 1 }, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
         {!ended && approval && approval.id === dismissedId && btn('Review approval', () => setDismissedId(undefined), colors.warn)}
         {!ended && status !== 'awaiting_approval' && btn(live ? 'Hand back' : 'Take over', toggleTakeover, live ? colors.warn : colors.card, !connected)}
         {!ended && !live && (status === 'paused' ? btn('Resume', () => act(control(host, id, 'resume')), undefined, !connected) : btn('Pause', () => act(control(host, id, 'pause')), undefined, !connected))}
         {/* STOP stays enabled while disconnected: it's a REST call, independent of the stream (FR-14). */}
-        {!ended && btn('STOP', () => act(control(host, id, 'stop').then(() => setTakeoverOn(false))), colors.danger)}
+        {!ended && btn('STOP', () => act(control(host, id, 'stop').then(() => setTakeoverOn(false))), colors.danger, false, 'Stop session')}
       </View>
       {inputError && <Text style={{ color: colors.danger, fontSize: 13, marginBottom: 6 }}>{inputError}</Text>}
       {live && (
@@ -166,6 +174,7 @@ export default function Session() {
           </Text>
           <View style={[s.row, { marginVertical: 0 }]}>
             <TextInput
+              accessibilityLabel={secure ? 'Text to type on host, hidden' : 'Text to type on host'}
               style={[s.input, { flex: 1, marginBottom: 0 }]}
               placeholder={secure ? 'Secret text (hidden)…' : 'Type on host…'}
               secureTextEntry={secure}
@@ -184,15 +193,22 @@ export default function Session() {
               accessibilityRole="switch"
               accessibilityState={{ checked: secure }}
               accessibilityLabel="Hide what I type"
-              style={[s.smallButton, { backgroundColor: secure ? colors.warn : colors.card, paddingHorizontal: 12 }]}
+              style={[s.smallButton, st.target, { backgroundColor: secure ? colors.warn : colors.card, paddingHorizontal: 12 }]}
               onPress={() => setSecure(v => !v)}>
               <Text style={[s.buttonText, secure && { color: '#000' }]}>{secure ? '🔒' : '🔓'}</Text>
             </Pressable>
             {btn('Type', () => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }, undefined, !canAct)}
           </View>
-          <View style={[s.row, { justifyContent: 'flex-start', marginVertical: 6 }]}>
+          <View style={[s.row, st.wrapRow, { justifyContent: 'flex-start', marginVertical: 6 }]}>
             {['Enter', 'Tab', 'Escape', 'Backspace'].map(k => (
-              <Pressable key={k} disabled={!canAct} style={[s.smallButton, { backgroundColor: colors.card, marginLeft: 0, marginRight: 8, paddingHorizontal: 12 }, !canAct && { opacity: 0.4 }]} onPress={() => input({ kind: 'key', key: k })}>
+              <Pressable
+                key={k}
+                accessibilityRole="button"
+                accessibilityLabel={`Press ${k} on host`}
+                accessibilityState={{ disabled: !canAct }}
+                disabled={!canAct}
+                style={[s.smallButton, st.target, { backgroundColor: colors.card, marginLeft: 0, marginRight: 8, marginBottom: 6, paddingHorizontal: 12 }, !canAct && { opacity: 0.4 }]}
+                onPress={() => input({ kind: 'key', key: k })}>
                 <Text style={s.buttonText}>{k === 'Backspace' ? '⌫' : k === 'Escape' ? 'Esc' : k}</Text>
               </Pressable>
             ))}
@@ -215,6 +231,8 @@ export default function Session() {
             style={s.card}
             disabled={!item.screenshotUrl}
             onPress={() => setViewing(item)}
+            accessibilityRole={item.screenshotUrl ? 'button' : 'text'}
+            accessibilityLabel={[item.summary, item.action, item.screenshotUrl && 'has screenshot'].filter(Boolean).join(', ')}
             accessibilityHint={item.screenshotUrl ? 'Shows the screenshot from this step' : undefined}>
             <Text style={s.text}>{item.summary}</Text>
             {item.action && <Text style={s.muted}>{item.action}{item.screenshotUrl ? '  ·  🖼' : ''}</Text>}
@@ -242,11 +260,16 @@ export default function Session() {
       />
       {!ended && !live && (
         <View style={s.row}>
-          <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg}
+          <TextInput accessibilityLabel="Follow-up message to the agent" style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg}
             returnKeyType="send" submitBehavior="submit" onSubmitEditing={sendFollowUp} />
-          {btn('Send', sendFollowUp)}
+          {btn('Send', sendFollowUp, undefined, false, 'Send follow-up')}
         </View>
       )}
     </KeyboardAvoidingView>
   );
 }
+
+const st = StyleSheet.create({
+  target: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
+  wrapRow: { flexWrap: 'wrap', rowGap: 6 },
+});

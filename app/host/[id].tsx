@@ -48,15 +48,15 @@ export default function NewTask() {
           <Text style={s.text} numberOfLines={2}>{running.prompt}</Text>
         </Pressable>
       )}
-      <TextInput style={[s.input, { minHeight: 120 }]} multiline placeholder="What should the agent do?" placeholderTextColor={colors.muted} value={prompt} onChangeText={setPrompt} />
-      <Pressable style={s.button} onPress={start}><Text style={s.buttonText}>Start</Text></Pressable>
-      <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/rules/${id}`)}>
+      <TextInput accessibilityLabel="Task for the agent" style={[s.input, { minHeight: 120 }]} multiline placeholder="What should the agent do?" placeholderTextColor={colors.muted} value={prompt} onChangeText={setPrompt} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Start task" style={s.button} onPress={start}><Text style={s.buttonText}>Start</Text></Pressable>
+      <Pressable accessibilityRole="button" style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/rules/${id}`)}>
         <Text style={s.buttonText}>Approval Rules</Text>
       </Pressable>
-      <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/history/${id}`)}>
+      <Pressable accessibilityRole="button" style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/history/${id}`)}>
         <Text style={s.buttonText}>History</Text>
       </Pressable>
-      <Pressable style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/notify/${id}`)}>
+      <Pressable accessibilityRole="button" style={[s.button, { backgroundColor: colors.card }]} onPress={() => router.push(`/notify/${id}`)}>
         <Text style={s.buttonText}>Notifications</Text>
       </Pressable>
     </ScrollView>
