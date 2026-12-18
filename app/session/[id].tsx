@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Alert, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Image, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { listHosts } from '../../src/store/hosts';
 import { answerApproval, control, sendMessage, subscribe } from '../../src/api/bridge';
-import { AgentStep, Host, SessionStatus } from '../../src/types';
+import { AgentStep, ApprovalRequest, Host, SessionStatus } from '../../src/types';
 import { s, colors } from '../../src/theme';
+import { ApprovalSheet } from '../../src/components/ApprovalSheet';
 
 export default function Session() {
   const { id, host: hostId } = useLocalSearchParams<{ id: string; host: string }>();
@@ -13,6 +14,7 @@ export default function Session() {
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [status, setStatus] = useState<SessionStatus>('running');
   const [msg, setMsg] = useState('');
+  const [approval, setApproval] = useState<ApprovalRequest | null>(null);
 
   useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === hostId))); }, [hostId]);
 
@@ -21,12 +23,10 @@ export default function Session() {
     return subscribe(host, id, e => {
       if (e.type === 'frame') setFrame(e.data);
       else if (e.type === 'step') setSteps(p => (p.some(x => x.id === e.step.id) ? p : [e.step, ...p]));
-      else if (e.type === 'status') setStatus(e.status);
-      else if (e.type === 'approval')
-        Alert.alert('Approval needed', e.request.description, [
-          { text: 'Deny', style: 'destructive', onPress: () => answerApproval(host, id, e.request.id, false) },
-          { text: 'Approve', onPress: () => answerApproval(host, id, e.request.id, true) },
-        ]);
+      else if (e.type === 'status') {
+        setStatus(e.status);
+        if (e.status !== 'awaiting_approval') setApproval(null); // answered elsewhere or session ended
+      } else if (e.type === 'approval') setApproval(e.request);
     });
   }, [host, id]);
 
@@ -42,7 +42,7 @@ export default function Session() {
                : <Text style={s.muted}>Waiting for screen…</Text>}
       </View>
       <View style={s.row}>
-        <Text style={s.muted}>{status}</Text>
+        <Text style={[s.muted, status === 'awaiting_approval' && { color: colors.warn }]}>{status.replace('_', ' ')}</Text>
         {status === 'paused' ? btn('Resume', () => control(host, id, 'resume')) : btn('Pause', () => control(host, id, 'pause'))}
         {btn('STOP', () => control(host, id, 'stop'), colors.danger)}
       </View>
@@ -56,6 +56,15 @@ export default function Session() {
             {item.action && <Text style={s.muted}>{item.action}</Text>}
           </View>
         )}
+      />
+      <ApprovalSheet
+        request={approval}
+        frame={frame}
+        onAnswer={async approve => {
+          if (!approval) return;
+          await answerApproval(host, id, approval.id, approve);
+          setApproval(null);
+        }}
       />
       <View style={s.row}>
         <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} />

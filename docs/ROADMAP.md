@@ -12,7 +12,7 @@
 - [ ] Run on the iOS simulator and an Android emulator
 
 ## Phase 2: Control & Safety
-- [ ] Approval requests UI (FR-11)
+- [x] Approval requests UI (FR-11)
 - [ ] Push notifications (FR-12, NFR-5)
 - [ ] Per-host approval rules (FR-15)
 - [ ] Reconnect and session resume hardening (NFR-3)
