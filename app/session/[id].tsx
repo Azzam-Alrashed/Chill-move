@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHost } from '../../src/useHost';
 import { MissingHost } from '../../src/components/MissingHost';
@@ -26,6 +27,7 @@ const isForeground = () => AppState.currentState !== 'background';
 export default function Session() {
   const { id, host: hostId } = useLocalSearchParams<{ id: string; host: string }>();
   const host = useHost(hostId);
+  const insets = useSafeAreaInsets();
   const [frame, setFrame] = useState<string>();
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [status, setStatus] = useState<SessionStatus>('running');
@@ -101,6 +103,11 @@ export default function Session() {
   const fail = (e: unknown) => setInputError(e instanceof Error ? e.message : String(e));
   const act = (p: Promise<unknown>) => { setInputError(undefined); return p.catch(fail); };
 
+  const sendFollowUp = () => {
+    const text = msg.trim();
+    if (text) act(sendMessage(host, id, text).then(() => setMsg(m => (m.trim() === text ? '' : m))));
+  };
+
   const toggleTakeover = async () => {
     setInputError(undefined);
     try { setTakeoverOn((await setTakeover(host, id, !takeover)).takeover); }
@@ -120,8 +127,13 @@ export default function Session() {
     ? conn === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
     : null;
 
+  // iOS: lift the follow-up and takeover inputs above the keyboard. The offset is the stack header
+  // (status bar + 44pt nav bar). Android resizes the window itself.
   return (
-    <View style={s.screen}>
+    <KeyboardAvoidingView
+      style={s.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}>
       {connBanner && (
         <View accessibilityLiveRegion="polite" style={{ backgroundColor: conn === 'closed' ? colors.danger : colors.card, borderRadius: 8, padding: 8, marginBottom: 8 }}>
           <Text style={[s.muted, { color: '#fff', textAlign: 'center' }]}>{connBanner}</Text>
@@ -154,6 +166,8 @@ export default function Session() {
               editable={canAct}
               value={typed}
               onChangeText={setTyped}
+              returnKeyType="send"
+              submitBehavior="submit"
               onSubmitEditing={() => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }}
             />
             {btn('Type', () => { if (typed) { input({ kind: 'type', text: typed }); setTyped(''); } }, undefined, !canAct)}
@@ -169,6 +183,8 @@ export default function Session() {
       )}
       <FlatList
         style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         ListEmptyComponent={
           <Text style={[s.muted, { textAlign: 'center', marginTop: 16 }]}>
             {ended ? 'Ended session · no live data. The host kept no steps for it.' : known ? 'No steps yet.' : 'Loading session…'}
@@ -200,10 +216,11 @@ export default function Session() {
       />
       {!ended && !live && (
         <View style={s.row}>
-          <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg} />
-          {btn('Send', () => { const text = msg.trim(); if (text) act(sendMessage(host, id, text).then(() => setMsg(m => (m.trim() === text ? '' : m)))); })}
+          <TextInput style={[s.input, { flex: 1, marginBottom: 0 }]} placeholder="Follow-up…" placeholderTextColor={colors.muted} value={msg} onChangeText={setMsg}
+            returnKeyType="send" submitBehavior="submit" onSubmitEditing={sendFollowUp} />
+          {btn('Send', sendFollowUp)}
         </View>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
