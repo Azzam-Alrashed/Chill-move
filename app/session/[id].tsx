@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { listHosts } from '../../src/store/hosts';
 import { answerApproval, control, sendMessage, subscribe } from '../../src/api/bridge';
 import { AgentStep, ApprovalRequest, Host, SessionStatus } from '../../src/types';
 import { s, colors } from '../../src/theme';
 import { ApprovalSheet } from '../../src/components/ApprovalSheet';
 import { setOnScreenSession } from '../../src/notifications';
+
+// Which session screen currently owns notification silencing. Guarded so a stacked
+// screen's cleanup can't clear another screen's claim.
+let silencedBy: string | null = null;
 
 export default function Session() {
   const { id, host: hostId } = useLocalSearchParams<{ id: string; host: string }>();
@@ -17,11 +21,25 @@ export default function Session() {
   const [msg, setMsg] = useState('');
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
 
-  useEffect(() => { setOnScreenSession(id); return () => setOnScreenSession(null); }, [id]);
+  const [active, setActive] = useState(AppState.currentState === 'active');
+
+  // Silence pushes for this session only while its screen is focused.
+  useFocusEffect(useCallback(() => {
+    silencedBy = id;
+    setOnScreenSession(id);
+    return () => { if (silencedBy === id) { silencedBy = null; setOnScreenSession(null); } };
+  }, [id]));
+
+  // NFR-5: drop the stream in the background; pushes cover that time. Reconnect on foreground
+  // (the bridge replays status, steps, frame and any pending approval on connect).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', st => setActive(st === 'active'));
+    return () => sub.remove();
+  }, []);
   useEffect(() => { listHosts().then(hs => setHost(hs.find(h => h.id === hostId))); }, [hostId]);
 
   useEffect(() => {
-    if (!host) return;
+    if (!host || !active) return;
     return subscribe(host, id, e => {
       if (e.type === 'frame') setFrame(e.data);
       else if (e.type === 'step') setSteps(p => (p.some(x => x.id === e.step.id) ? p : [e.step, ...p]));
@@ -30,7 +48,7 @@ export default function Session() {
         if (e.status !== 'awaiting_approval') setApproval(null); // answered elsewhere or session ended
       } else if (e.type === 'approval') setApproval(e.request);
     });
-  }, [host, id]);
+  }, [host, id, active]);
 
   if (!host) return <View style={s.screen} />;
   const btn = (label: string, onPress: () => void, color = colors.card) => (
@@ -62,6 +80,7 @@ export default function Session() {
       <ApprovalSheet
         request={approval}
         frame={frame}
+        onStop={() => control(host, id, 'stop').then(() => setApproval(null))}
         onAnswer={async approve => {
           if (!approval) return;
           await answerApproval(host, id, approval.id, approve);

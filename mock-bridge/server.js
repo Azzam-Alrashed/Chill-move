@@ -99,7 +99,12 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/status')
     return send(res, 200, { status: activeId ? 'busy' : 'online', version: '0.1.0-mock', activeSessionId: activeId });
 
-  if (req.method === 'DELETE' && p[0] === 'devices' && p.length === 2) { devices.delete(decodeURIComponent(p[1])); return send(res, 204); }
+  if (req.method === 'DELETE' && p[0] === 'devices' && p.length === 2) {
+    let token;
+    try { token = decodeURIComponent(p[1]); } catch { return err(res, 400, 'bad_request', 'Malformed token'); }
+    devices.delete(token);
+    return send(res, 204);
+  }
   if (url.pathname === '/rules') {
     if (req.method === 'GET') return send(res, 200, rules);
     if (req.method === 'PUT') {
