@@ -12,6 +12,7 @@ import { ApprovalSheet } from '../../src/components/ApprovalSheet';
 import { StepScreenshot } from '../../src/components/StepScreenshot';
 import { frameUri } from '../../src/frame';
 import { TakeoverFrame } from '../../src/components/TakeoverFrame';
+import { DevStats, StreamStats } from '../../src/components/DevStats';
 import { sendInput, setTakeover } from '../../src/api/takeover';
 import { setOnScreenSession } from '../../src/notifications';
 
@@ -45,6 +46,7 @@ export default function Session() {
   const [conn, setConn] = useState<ConnectionState>('connecting');
   // Did the host tell us anything about this session? null = it said the session doesn't exist.
   const [known, setKnown] = useState<boolean | null>(false);
+  const [stats] = useState(() => new StreamStats()); // NFR-1 dev readout
   const heardWs = useRef(false); // live status wins over a slower REST snapshot
 
   // Silence pushes for this session only while its screen is focused AND the stream is live;
@@ -79,6 +81,7 @@ export default function Session() {
     return subscribe(host, id, e => {
       setKnown(true);
       if (e.type === 'status') heardWs.current = true;
+      if (__DEV__) { if (e.type === 'frame') stats.frame(); else if (e.type === 'step') stats.step(e.step.at); }
       if (e.type === 'frame') setFrame(e.data);
       else if (e.type === 'step') setSteps(p => (p.some(x => x.id === e.step.id) ? p : [e.step, ...p].sort((a, b) => b.at - a.at)));
       else if (e.type === 'status') {
@@ -91,7 +94,7 @@ export default function Session() {
       // Takeover state is only trusted from the Bridge: drop it on every (re)subscribe until the replayed event arrives.
       if (st === 'connecting' || st === 'reconnecting') setTakeoverOn(false);
     });
-  }, [host, id, active]);
+  }, [host, id, active, stats]);
 
   if (host === null) return <MissingHost />;
   if (!host) return <View style={s.screen} />;
@@ -153,6 +156,7 @@ export default function Session() {
           <Text style={[s.muted, { color: '#fff', textAlign: 'center' }]}>{connBanner}</Text>
         </View>
       )}
+      {__DEV__ && !ended && <DevStats stats={stats} />}
       <View style={s.frame}>
         {frame ? <TakeoverFrame uri={frameUri(frame)} enabled={canAct} onTap={(x, y) => input({ kind: 'click', x, y })} />
                : <Text style={s.muted}>{ended ? 'Session ended · no live screen' : 'Waiting for screen…'}</Text>}
